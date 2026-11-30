@@ -1,33 +1,48 @@
-"""Excel-Export: Kostenschaetzung und Auffaelligkeiten.
+"""Excel-Export Version 2: Kostenschaetzung und Auffaelligkeiten.
 
 Blaetter:
-- Zusammenfassung:     Total exkl. MwSt., Quelldateien, Datum, Kennzahlen
-- Kosten je Position:  eine Zeile pro Pos-ID (mit eBKP-T-Code) und Totalzeile
-- Bauteilliste:        eine Zeile pro Bauteil (GUID, Fachmodell, Pos-ID, Menge, Mengenquelle, Kosten)
+- Zusammenfassung:     Total exkl. MwSt., Vollstaendigkeit, Summe je Hauptgruppe, Quelldateien
+- Kosten je Element:   eine Zeile pro eBKP-T-Element und Totalzeile
+- Kosten je Position:  eine Zeile pro Position der Preisvorlage und Totalzeile
+- Bauteilliste:        eine Zeile pro Bauteil (GUID, Element, Position, Status, Menge, Kosten)
 - Auffaelligkeiten:    alle Pruefmeldungen aus allen Schritten, Fehler zuerst
 
 Die Datei wird entweder gespeichert (ziel = Pfad) oder als Bytes zurueckgegeben
 (ziel = None), z.B. fuer den Download-Knopf in Streamlit.
+Version 1: export/Z_excel_writer_v1.py
 """
 
 from datetime import datetime
 from io import BytesIO
-from pathlib import Path
 
 import pandas as pd
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from mapping.position import STATUS_GESCHAETZT, STATUS_KEIN_ELEMENT, STATUS_OHNE_PREIS, STATUS_TYP
 from validation.model_checks import FEHLER
 
 # Spaltenname im Programm -> Spaltenkopf im Excel; nur diese Spalten werden exportiert
-SPALTEN_KOSTEN = {
-    "pos_id": "Pos-ID",
-    "ebkp_code": "eBKP-T Code",
-    "gruppe": "Gruppe",
-    "bezeichnung": "Bezeichnung",
-    "mengenart": "Mengenart",
+SPALTEN_ELEMENTE = {
+    "ebkp_element": "Element",
+    "ebkp_bezeichnung": "Bezeichnung",
+    "hauptgruppe": "Hauptgruppe",
     "anzahl_bauteile": "Anzahl Bauteile",
+    "ohne_preis": "davon ohne Preis",
+    "geschaetzt": "davon geschätzt",
+    "kosten": "Kosten (CHF)",
+    "anteil": "Anteil",
+}
+
+SPALTEN_POSITIONEN = {
+    "position": "Position",
+    "ebkp_element": "Element",
+    "ebkp_bezeichnung": "Element-Bezeichnung",
+    "ifc_klasse": "IFC-Klasse",
+    "typ_merkmal": "Typ-Merkmal",
+    "bezeichnung": "Bezeichnung",
+    "anzahl_bauteile": "Anzahl Bauteile",
+    "mengenart": "Mengenart",
     "menge": "Menge",
     "einheit": "Einheit",
     "einheitspreis": "Einheitspreis (CHF)",
@@ -45,9 +60,14 @@ SPALTEN_BAUTEILE = {
     "bereich": "Bereich",
     "bauteilgruppe": "Bauteilgruppe",
     "typ_schicht": "Typ / Schicht",
-    "element": "Element",
-    "pos_id": "Pos-ID",
-    "treffer_regeln": "Regel (Zeile Zuordnung)",
+    "element": "Bauteilbezeichnung",          # neutrales Feld, nicht das eBKP-T-Element
+    "ebkp_element": "eBKP-T-Element",
+    "ebkp_bezeichnung": "Element-Bezeichnung",
+    "element_ueber": "Element über",
+    "typ_merkmal": "Typ-Merkmal",
+    "position": "Position",
+    "status": "Status",
+    "mengenart": "Mengenart",
     "menge": "Menge",
     "einheit": "Einheit",
     "mengenquelle": "Mengenquelle",
@@ -62,9 +82,8 @@ SPALTEN_MELDUNGEN = {
     "pruefung": "Prüfung",
     "guid": "GUID",
     "fachmodell": "Fachmodell",
-    "blatt": "Blatt",
-    "excel_zeile": "Zeile",
-    "pos_id": "Pos-ID",
+    "position": "Position",
+    "excel_zeile": "Zeile Vorlage",
     "meldung": "Meldung",
 }
 
@@ -89,24 +108,26 @@ def _waehle_spalten(tabelle, spalten):
     return tabelle[vorhanden].rename(columns=spalten)
 
 
-def _gestalte_blatt(blatt, kopfzeile=1):
+def _gestalte_blatt(blatt):
     """Kopfzeile farbig, Zahlenformate, Spaltenbreiten, Filter und fixierte Kopfzeile."""
-    for zelle in blatt[kopfzeile]:
+    for zelle in blatt[1]:
         zelle.font = KOPF_SCHRIFT
         zelle.fill = KOPF_FARBE
 
-    for spalte in blatt.iter_cols(min_row=kopfzeile):
-        kopf = spalte[0].value
-        format_ = FORMATE.get(kopf)
-        if format_:
-            for zelle in spalte[1:]:
+    for spalte in blatt.iter_cols():
+        format_ = FORMATE.get(spalte[0].value)
+        for zelle in spalte[1:]:
+            if format_:
                 zelle.number_format = format_
-        # Breite nach dem laengsten Text der Spalte
-        laengste = max(len(str(zelle.value)) for zelle in spalte if zelle.value is not None)
+            # Texte aus IFC/Vorlage, die mit «=» beginnen, duerfen keine Excel-Formel werden
+            if zelle.data_type == "f":
+                zelle.data_type = "s"
+        # Breite nach dem laengsten Text; Zahlen werden formatiert angezeigt und sind nie so lang
+        laengste = max(len(str(z.value)) if isinstance(z.value, str) else 12 for z in spalte if z.value is not None)
         blatt.column_dimensions[get_column_letter(spalte[0].column)].width = min(laengste + 2, MAX_SPALTENBREITE)
 
-    blatt.freeze_panes = blatt.cell(row=kopfzeile + 1, column=1)
-    blatt.auto_filter.ref = f"A{kopfzeile}:{get_column_letter(blatt.max_column)}{blatt.max_row}"
+    blatt.freeze_panes = "A2"
+    blatt.auto_filter.ref = f"A1:{get_column_letter(blatt.max_column)}{blatt.max_row}"
 
 
 def _faerbe_meldungen(blatt):
@@ -118,11 +139,10 @@ def _faerbe_meldungen(blatt):
 
 
 def sammle_meldungen(meldungen_je_schritt):
-    """Haengt die Meldungstabellen aller Schritte untereinander.
+    """Haengt die Meldungstabellen aller Schritte untereinander, Fehler zuerst.
 
-    meldungen_je_schritt: {"Modellprüfung": tabelle, "Listenprüfung": tabelle, ...}
+    meldungen_je_schritt: {"Modellprüfung": tabelle, "Elemente": tabelle, ...}
     Die Tabellen haben unterschiedliche Spalten (GUID oder Excel-Zeile), fehlende bleiben leer.
-    Fehler kommen zuerst.
     """
     tabellen = [t.assign(schritt=schritt) for schritt, t in meldungen_je_schritt.items() if len(t)]
     if not tabellen:
@@ -133,51 +153,78 @@ def sammle_meldungen(meldungen_je_schritt):
     return alle.reset_index(drop=True)
 
 
-def _zusammenfassung(kosten, bauteile, meldungen, quelldateien, liste):
+def _mit_total(tabelle, kosten):
+    """Haengt die Totalzeile an (Anzahl Bauteile, Kosten, Anteil)."""
+    total = {spalte: None for spalte in tabelle.columns}
+    total["Bezeichnung"] = "Total exkl. MwSt."
+    total["Anzahl Bauteile"] = tabelle["Anzahl Bauteile"].sum()
+    total["Kosten (CHF)"] = kosten["total"]
+    total["Anteil"] = 1.0 if kosten["total"] else None
+    return pd.concat([tabelle, pd.DataFrame([total]).dropna(axis=1)], ignore_index=True)
+
+
+def _kosten_je_element(kosten):
+    """Elemente mit Anzahl Bauteile ohne Preis / geschaetzt. Ganz ohne Preis: Kosten leer statt 0."""
+    bauteile = kosten["bauteile"]
+    je_element = bauteile.groupby("ebkp_element")["status"]
+    elemente = kosten["elemente"].copy()
+    elemente["ohne_preis"] = elemente["ebkp_element"].map(je_element.agg(lambda s: (s == STATUS_OHNE_PREIS).sum()))
+    elemente["geschaetzt"] = elemente["ebkp_element"].map(je_element.agg(lambda s: (s == STATUS_GESCHAETZT).sum()))
+    ganz_ohne = elemente["ohne_preis"] == elemente["anzahl_bauteile"]
+    elemente.loc[ganz_ohne, ["kosten", "anteil"]] = None
+    return _mit_total(_waehle_spalten(elemente, SPALTEN_ELEMENTE), kosten)
+
+
+def _zusammenfassung(ergebnis, meldungen, vorlage_name):
     """Kennzahlen als Tabelle mit zwei Spalten (Angabe, Wert)."""
-    zugeordnet = bauteile["pos_id"].notna().sum()
-    konflikte = bauteile["treffer_pos_ids"].str.contains(",", na=False).sum()
+    kosten = ergebnis["kosten"]
+    bauteile, positionen = kosten["bauteile"], kosten["positionen"]
+    anzahl = bauteile["status"].value_counts()
+    ohne_menge = (bauteile["einheitspreis"].notna() & (bauteile["menge"] == 0)).sum()
+    unvollstaendig = anzahl.get(STATUS_OHNE_PREIS, 0) + anzahl.get(STATUS_KEIN_ELEMENT, 0) + ohne_menge
     zeilen = [
-        ("Kostenschätzung KOSTRA", ""),
+        ("Kostenschätzung KOSTRA", None),
         ("Erstellt am", datetime.now().strftime("%d.%m.%Y %H:%M")),
-        ("Total exkl. MwSt. (CHF)", round(kosten["kosten"].sum(), 2)),
-        ("", ""),
+        ("Total exkl. MwSt. (CHF)", round(float(kosten["total"]), 2)),
+        ("Vollständigkeit", f"unvollständig: {unvollstaendig} Bauteile ohne Preis, Element oder Menge"
+         if unvollstaendig else "vollständig"),
+        (None, None),
         ("Bauteile im Modell", len(bauteile)),
-        ("davon einer Position zugeordnet", zugeordnet),
-        ("davon ohne Position", len(bauteile) - zugeordnet - konflikte),
-        ("davon mit Konflikt (mehrere Positionen)", konflikte),
-        ("Positionen in der Liste", len(kosten)),
-        ("davon ohne Bauteil im Modell", (kosten["anzahl_bauteile"] == 0).sum()),
-        ("davon ohne Preis", kosten["einheitspreis"].isna().sum()),
+        ("davon eigene Position mit Preis (Typ)", anzahl.get(STATUS_TYP, 0)),
+        ("davon geschätzt (Rückfallposition)", anzahl.get(STATUS_GESCHAETZT, 0)),
+        ("davon ohne Preis", anzahl.get(STATUS_OHNE_PREIS, 0)),
+        ("davon ohne Element", anzahl.get(STATUS_KEIN_ELEMENT, 0)),
+        ("mit Preis, aber Menge 0 (Kosten 0)", ohne_menge),
+        ("Positionen in der Vorlage", len(positionen)),
+        ("davon ohne Bauteil im Modell", (positionen["anzahl_bauteile"] == 0).sum()),
         ("Fehler", (meldungen["schwere"] == FEHLER).sum()),
         ("Hinweise", (meldungen["schwere"] != FEHLER).sum()),
-        ("", ""),
-        ("eBKP-T-Liste", liste or ""),
+        (None, None),
     ]
-    zeilen += [("Quelldatei" if i == 0 else "", Path(d).name) for i, d in enumerate(quelldateien)]
-    return pd.DataFrame(zeilen, columns=["Angabe", "Wert"])
+    zeilen += [(f"Hauptgruppe {h.hauptgruppe} (CHF)", round(float(h.kosten), 2))
+               for h in kosten["hauptgruppen"].itertuples()]
+    zeilen += [(None, None), ("Preisvorlage", vorlage_name), ("Zuordnung", ergebnis["zuordnung"]["datei"])]
+    if ergebnis["zuordnung"]["hinweis"]:
+        zeilen.append(("Hinweis Zuordnung", ergebnis["zuordnung"]["hinweis"]))
+    zeilen += [("Quelldatei", datei) for datei in bauteile["datei"].unique()]
+    # dtype=object: Anzahlen bleiben ganze Zahlen, sonst wuerde pandas sie in Kommazahlen umwandeln
+    return pd.DataFrame(zeilen, columns=["Angabe", "Wert"], dtype=object)
 
 
-def schreibe_kostenschaetzung(kosten, bauteile, meldungen_je_schritt, quelldateien, liste=None, ziel=None):
+def schreibe_kostenschaetzung(ergebnis, vorlage_name="", ziel=None):
     """Schreibt die Kostenschaetzung als Excel.
 
-    kosten, bauteile:      Ergebnis von calculation.costs.berechne_kosten
-    meldungen_je_schritt:  {"Modellprüfung": ..., "Listenprüfung": ..., "Zuordnung": ..., "Berechnung": ...}
-    quelldateien:          Namen oder Pfade der IFC-Dateien
-    liste:                 Name der eBKP-T-Liste
-    ziel:                  Pfad zum Speichern; None -> die Datei wird als Bytes zurueckgegeben
+    ergebnis:     Ergebnis von pipeline.teil_2 (braucht kosten, meldungen, zuordnung)
+    vorlage_name: Dateiname der ausgefuellten Preisvorlage
+    ziel:         Pfad zum Speichern; None -> die Datei wird als Bytes zurueckgegeben
     """
-    meldungen = sammle_meldungen(meldungen_je_schritt)
-
-    kosten_excel = _waehle_spalten(kosten, SPALTEN_KOSTEN)
-    total = {"Bezeichnung": "Total exkl. MwSt.", "Anzahl Bauteile": kosten["anzahl_bauteile"].sum(),
-             "Kosten (CHF)": kosten["kosten"].sum(), "Anteil": 1.0}
-    kosten_excel = pd.concat([kosten_excel, pd.DataFrame([total])], ignore_index=True)
-
+    kosten = ergebnis["kosten"]
+    meldungen = sammle_meldungen(ergebnis["meldungen"])
     blaetter = {
-        "Zusammenfassung": _zusammenfassung(kosten, bauteile, meldungen, quelldateien, liste),
-        "Kosten je Position": kosten_excel,
-        "Bauteilliste": _waehle_spalten(bauteile, SPALTEN_BAUTEILE),
+        "Zusammenfassung": _zusammenfassung(ergebnis, meldungen, vorlage_name),
+        "Kosten je Element": _kosten_je_element(kosten),
+        "Kosten je Position": _mit_total(_waehle_spalten(kosten["positionen"], SPALTEN_POSITIONEN), kosten),
+        "Bauteilliste": _waehle_spalten(kosten["bauteile"], SPALTEN_BAUTEILE),
         "Auffälligkeiten": _waehle_spalten(meldungen, SPALTEN_MELDUNGEN),
     }
 
@@ -187,31 +234,37 @@ def schreibe_kostenschaetzung(kosten, bauteile, meldungen_je_schritt, quelldatei
             tabelle.to_excel(writer, sheet_name=name, index=False)
             _gestalte_blatt(writer.sheets[name])
 
-        # Einzelheiten: Totalzeilen fett, Total-Betrag formatiert, Meldungen eingefaerbt
-        for zelle in writer.sheets["Kosten je Position"][writer.sheets["Kosten je Position"].max_row]:
-            zelle.font = Font(bold=True)
+        # Totalzeilen fett und nicht im Filterbereich (sonst verschwinden sie oder werden mitsortiert)
+        for name in ["Kosten je Element", "Kosten je Position"]:
+            blatt = writer.sheets[name]
+            blatt.auto_filter.ref = f"A1:{get_column_letter(blatt.max_column)}{blatt.max_row - 1}"
+            for zelle in blatt[blatt.max_row]:
+                zelle.font = Font(bold=True)
+
         zusammenfassung = writer.sheets["Zusammenfassung"]
         zusammenfassung.auto_filter.ref = None
         zusammenfassung["A2"].font = Font(bold=True, size=14)
-        zusammenfassung["B4"].number_format = "#,##0.00"
-        zusammenfassung["A4"].font = zusammenfassung["B4"].font = Font(bold=True)
+        for angabe, wert in zusammenfassung.iter_rows(min_row=2):
+            if "(CHF)" in str(angabe.value):
+                wert.number_format = "#,##0.00"
+            if angabe.value in ("Total exkl. MwSt. (CHF)", "Vollständigkeit"):
+                angabe.font = wert.font = Font(bold=True)
+            if str(wert.value).startswith("unvollständig"):
+                angabe.fill = wert.fill = HINWEIS_FARBE
         _faerbe_meldungen(writer.sheets["Auffälligkeiten"])
 
-    if ziel is None:
-        return datei.getvalue()
-    return None
+    return datei.getvalue() if ziel is None else None
 
 
 def schreibe_auffaelligkeiten(meldungen_je_schritt, bauteile=None, ziel=None):
-    """Nur die Meldungen als Excel, z.B. fuer den Download nach der Modellpruefung (Schritt 3).
+    """Nur die Meldungen als Excel, z.B. fuer den Download nach der Modellpruefung.
 
     Mit bauteile werden zu jeder Meldung die Angaben des betroffenen Bauteils (per GUID) ergaenzt,
     damit man es im Modell findet und korrigieren kann.
     """
     meldungen = sammle_meldungen(meldungen_je_schritt)
     tabelle = _waehle_spalten(meldungen, SPALTEN_MELDUNGEN)
-    # Nur Meldungen mit GUID betreffen ein Bauteil (Listenpruefung hat keine GUID-Spalte)
-    if bauteile is not None and "guid" in meldungen.columns and meldungen["guid"].notna().any():
+    if bauteile is not None and meldungen["guid"].notna().any():
         angaben = ["guid", "klasse", "name", "bereich", "bauteilgruppe", "typ_schicht", "element", "datei"]
         details = meldungen[["guid"]].merge(bauteile[angaben].drop_duplicates("guid"), on="guid", how="left")
         details = _waehle_spalten(details.drop(columns="guid"), SPALTEN_BAUTEILE)
@@ -223,38 +276,4 @@ def schreibe_auffaelligkeiten(meldungen_je_schritt, bauteile=None, ziel=None):
         _gestalte_blatt(writer.sheets["Auffälligkeiten"])
         _faerbe_meldungen(writer.sheets["Auffälligkeiten"])
 
-    if ziel is None:
-        return datei.getvalue()
-    return None
-
-
-if __name__ == "__main__":
-    # Test im Terminal: python -m export.excel_writer
-    from calculation.costs import berechne_kosten
-    from calculation.Z_mapping import ordne_zu
-    from importers.Z_ebkp_reader import lese_ebkp_liste
-    from importers.ifc_reader import lese_alle_ifc
-    from validation.Z_list_checks import pruefe_liste
-    from validation.model_checks import pruefe_modell
-
-    liste = Path("daten/eBKP-T_Preisliste_Zuordnung.xlsx")
-    positionen, zuordnung, einstellungen = lese_ebkp_liste(liste)
-    ifc_dateien = sorted(Path("daten").glob("*.ifc"))
-    bauteile = lese_alle_ifc("daten", einstellungen)
-    zugeordnet, zuordnungsmeldungen = ordne_zu(bauteile, zuordnung, positionen)
-    kosten, bauteilkosten, mengenmeldungen = berechne_kosten(zugeordnet, positionen)
-
-    meldungen = {
-        "Modellprüfung": pruefe_modell(bauteile),
-        "Listenprüfung": pruefe_liste(positionen, zuordnung, einstellungen),
-        "Zuordnung": zuordnungsmeldungen,
-        "Berechnung": mengenmeldungen,
-    }
-    ziel = Path("daten/Kostenschaetzung_Test.xlsx")   # in daten/, damit es nicht ins Git kommt
-    schreibe_kostenschaetzung(kosten, bauteilkosten, meldungen, ifc_dateien, liste.name, ziel)
-    print("Gespeichert:", ziel)
-
-    # Kontrolle: Datei wieder einlesen
-    for blatt, tabelle in pd.read_excel(ziel, sheet_name=None).items():
-        print(f"  {blatt:20} {len(tabelle):4} Zeilen")
-    print("Bytes-Variante fuer Streamlit:", len(schreibe_kostenschaetzung(kosten, bauteilkosten, meldungen, ifc_dateien)), "Bytes")
+    return datei.getvalue() if ziel is None else None

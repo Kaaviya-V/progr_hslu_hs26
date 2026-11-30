@@ -21,7 +21,7 @@ from export.excel_writer import sammle_meldungen, schreibe_auffaelligkeiten
 from mapping.position import STATUS_GESCHAETZT, STATUS_KEIN_ELEMENT, STATUS_OHNE_PREIS
 from pipeline import teil_1, teil_2
 from validation.model_checks import FEHLER
-from visualization.charts import chf, diagramm_kosten_je_gruppe
+from visualization.charts import chf, diagramm_kosten_je_element
 from visualization.tabellen import (
     FEHLT, OFFEN, OK, POSITIONEN_SPALTEN, anzahl_text, bauteile_tabelle_v2, mengenauszug_tabelle,
     meldungen_tabelle_v2, positionen_tabelle, status,
@@ -131,8 +131,8 @@ with schritte_platz:
             symbol, text = OK, erledigt[name][1]
         if gestoppt in namen:
             symbol = FEHLT
-        if name == "Exportieren":
-            text = "folgt"
+        if name == "Exportieren" and "excel" in ergebnis:
+            symbol, text = OK, "Excel bereit"
         st.markdown(f"{symbol} &nbsp; **{nummer} {name}**  \n"
                     f"<span style='opacity:0.6;font-size:0.85em'>{text}</span>", unsafe_allow_html=True)
 
@@ -216,11 +216,18 @@ with tab_diagramm:
     elif not ergebnis["total"] > 0:
         st.info("Noch keine Kosten: In der Preisvorlage fehlen die Einheitspreise.")
     else:
-        # Uebergangsloesung bis das Diagramm je Element umgebaut ist: Summe je Hauptgruppe
-        figur = diagramm_kosten_je_gruppe(
-            kosten["elemente"].assign(gruppe="Hauptgruppe " + kosten["elemente"]["hauptgruppe"]))
-        figur.update_layout(margin_l=130)      # fester Rand: im verdeckten Tab misst Plotly die Namen falsch
-        st.plotly_chart(figur, theme=None, width="stretch")
+        st.plotly_chart(diagramm_kosten_je_element(kosten["elemente"]), theme=None, width="stretch")
 
 with tab_export:
-    st.info("Der Export (Kostenschätzung als Excel, Gesamtmodell als IFC) wird noch auf Version 2 umgestellt.")
+    if kosten is None:
+        st.info(NOCH_NICHT)
+    else:
+        excel_kachel, ifc_kachel = st.columns(2)
+        with excel_kachel.container(border=True):
+            st.markdown("**Kostenschätzung (Excel)**")
+            st.caption("Zusammenfassung, Kosten je Element und je Position, Bauteilliste, Auffälligkeiten")
+            st.download_button("Excel herunterladen", ergebnis["excel"], file_name="KOSTRA_Kostenschaetzung.xlsx",
+                               mime=EXCEL_TYP, type="primary", width="stretch")
+        with ifc_kachel.container(border=True):
+            st.markdown("**Gesamtmodell (IFC)**")
+            st.caption("Wird noch auf Version 2 umgestellt.")

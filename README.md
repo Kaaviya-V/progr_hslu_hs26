@@ -104,9 +104,9 @@ validation/model_checks.py    Modell prüfen
 validation/Z_list_checks.py   Liste prüfen
 calculation/Z_mapping.py      Regeln anwenden, Lücken und Konflikte
 calculation/costs.py          Mengen und Kosten je Position
-export/excel_writer.py        Excel-Kostenschätzung und Auffälligkeiten
+export/excel_writer.py        Excel-Kostenschätzung und Auffälligkeiten (V1: Z_excel_writer_v1.py)
 export/ifc_writer.py          IFC-Gesamtmodell mit Pset_KOSTRA
-visualization/charts.py       Diagramm Kosten je Gruppe
+visualization/charts.py       Diagramm Kosten je Element (früher: Z_charts_v2_alt.py, Z_charts_v1.py)
 tests/Z_test_sollwerte.py     Vergleich mit den Sollwerten (Version 1)
 daten/                        IFC-Modelle und Liste (nur lokal, nicht im Repository)
 ```

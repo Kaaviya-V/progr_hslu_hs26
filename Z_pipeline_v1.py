@@ -14,7 +14,7 @@ from pathlib import Path
 
 from calculation.costs import berechne_kosten, berechne_total
 from calculation.Z_mapping import ordne_zu
-from export.excel_writer import schreibe_kostenschaetzung
+from export.Z_excel_writer_v1 import schreibe_kostenschaetzung
 from importers.Z_ebkp_reader import lese_ebkp_liste
 from importers.ifc_reader import lese_mehrere_ifc
 from validation.Z_list_checks import pruefe_liste

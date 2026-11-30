@@ -3,7 +3,7 @@
 teil_1: Schritte 1-4  IFC einlesen, Modell pruefen, Elemente zuordnen, Preisvorlage erzeugen
         (dazwischen traegt der Nutzer in Excel die Einheitspreise ein)
 teil_2: Schritt 5     ausgefuellte Vorlage einlesen, pruefen, Kosten berechnen
-        Schritt 6     Export: folgt, sobald excel_writer auf Version 2 angepasst ist
+        Schritt 6     Kostenschaetzung als Excel (Gesamtmodell als IFC folgt)
 
 Beide Teile halten an, sobald eine Pruefung einen Fehler meldet (Hinweise erlauben das Weiterfahren).
 
@@ -19,6 +19,7 @@ import ifcopenshell
 import pandas as pd
 
 from calculation.costs import berechne_kosten_v2
+from export.excel_writer import schreibe_kostenschaetzung
 from export.preisvorlage import lese_preisvorlage, schreibe_preisvorlage
 from importers.ifc_reader import lese_hochgeladene_ifc, lese_ifc
 from importers.zuordnung_reader import lese_zuordnung
@@ -118,14 +119,14 @@ def teil_1(ifc_dateien, projekt="", zuordnung_datei=None):
 
 
 def teil_2(ergebnis_1, vorlage_datei):
-    """Schritt 5: ausgefuellte Vorlage einlesen, pruefen und Kosten berechnen.
+    """Schritte 5-6: ausgefuellte Vorlage einlesen, pruefen, Kosten berechnen, Excel erzeugen.
 
     ergebnis_1:    Ergebnis von teil_1. Es wird nicht veraendert, so kann man nach einer
                    Korrektur in Excel die Vorlage nochmals hochladen, ohne die IFC neu zu lesen.
     vorlage_datei: Pfad oder hochgeladene Datei
 
     Das neue Dictionary enthaelt alles aus teil_1, dazu vorlage, kosten (Dictionary aus
-    berechne_kosten_v2) und total. Bei Fehlern in der Vorlage wird NICHT gerechnet.
+    berechne_kosten_v2), total und excel (Bytes). Bei Fehlern in der Vorlage wird NICHT gerechnet.
     """
     if ergebnis_1["gestoppt_bei"]:
         raise ValueError(f"Teil 1 wurde bei «{ergebnis_1['gestoppt_bei']}» gestoppt, Teil 2 ist nicht möglich.")
@@ -147,6 +148,10 @@ def teil_2(ergebnis_1, vorlage_datei):
 
     kosten = berechne_kosten_v2(setze_status(ergebnis["bauteile"], vorlage), vorlage)
     ergebnis.update(kosten=kosten, bauteile=kosten["bauteile"], total=kosten["total"])
+
+    # Schritt 6: Export. Uploads haben .name, Pfade als Text nicht
+    vorlage_name = Path(str(getattr(vorlage_datei, "name", vorlage_datei))).name
+    ergebnis["excel"] = schreibe_kostenschaetzung(ergebnis, vorlage_name)
     return ergebnis
 
 
