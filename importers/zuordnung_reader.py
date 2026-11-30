@@ -6,6 +6,7 @@ Alle Blaetter haben den Titel in Zeile 1-2, die Spaltenkoepfe in Zeile 4 und die
 Die Spalten werden auf einheitliche Namen ohne Umlaute umbenannt.
 """
 
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -71,6 +72,28 @@ FELDER_EINSTELLUNGEN = {
 }
 
 
+# Diese Felder und Mengen muss das Blatt «Einstellungen» vollstaendig enthalten
+PFLICHT_EINSTELLUNGEN = {
+    "felder": ["bereich", "bauteilgruppe", "typ_schicht", "element"],
+    "mengen": ["anzahl", "laenge", "flaeche", "volumen"],
+}
+# Felder, aus denen das Typ-Merkmal gelesen werden darf
+TYP_FELDER = {"bereich", "bauteilgruppe", "typ_schicht", "element", "name"}
+
+
+def _als_text(wert):
+    """Zahlen als Text: In Excel getippte Codes oder Stichwoerter koennen Zahlen sein."""
+    return str(wert) if isinstance(wert, (int, float)) else wert
+
+
+def _gueltiges_muster(muster):
+    """True, wenn der Regex lesbar ist und mindestens eine Gruppe in Klammern hat."""
+    try:
+        return re.compile(muster).groups > 0
+    except (re.error, TypeError):
+        return False
+
+
 def _bereinige(wert):
     """Entfernt Leerzeichen am Rand und doppelte Leerzeichen; leere Texte werden zu None."""
     if isinstance(wert, str):
@@ -100,7 +123,7 @@ def _lese_blatt(excel, blatt, spalten):
         raise ValueError(f"Im Blatt «{blatt}» fehlen die Spalten: {', '.join(fehlend)} "
                          "(Spaltenköpfe müssen in Zeile 4 stehen).")
     tabelle = tabelle[list(spalten)].rename(columns=spalten)
-    tabelle = tabelle.astype(object).map(_bereinige)
+    tabelle = tabelle.astype(object).map(_bereinige).map(_als_text)
     tabelle["excel_zeile"] = tabelle.index + ERSTE_DATENZEILE
     datenspalten = list(spalten.values())
     return tabelle.dropna(how="all", subset=datenspalten).reset_index(drop=True)
@@ -155,6 +178,44 @@ def lese_einstellungen(excel):
     return einstellungen
 
 
+def pruefe_zuordnung(elemente, typ_schluessel, mengenart, einstellungen):
+    """Prueft den Inhalt (wichtig bei eigenen Zuordnungen). Gibt eine Liste von Fehlertexten zurueck."""
+    fehler = []
+
+    def melde(blatt, tabelle, text):
+        for zeile in tabelle["excel_zeile"]:
+            fehler.append(f"Blatt «{blatt}», Zeile {zeile}: {text}")
+
+    melde("Elemente", elemente[elemente["ebkp_bezeichnung"].isna()], "Bezeichnung fehlt.")
+    melde("Elemente", elemente[elemente["stichwort_1"].isna() & elemente["ifc_klasse"].isna()],
+          "weder Stichwort 1 noch IFC-Klasse ausgefüllt.")
+    # Ein Element mit zwei Bezeichnungen ergaebe zwei Zeilen fuer dasselbe Element
+    erste = elemente.groupby("ebkp_element")["ebkp_bezeichnung"].transform("first")
+    melde("Elemente", elemente[elemente["ebkp_bezeichnung"].notna() & (elemente["ebkp_bezeichnung"] != erste)],
+          "andere Bezeichnung als weiter oben beim gleichen Element.")
+    rueckfall = elemente[elemente["stichwort_1"].isna() & elemente["ifc_klasse"].notna()]
+    erstes = rueckfall.groupby("ifc_klasse")["ebkp_element"].transform("first")
+    melde("Elemente", rueckfall[rueckfall["ebkp_element"] != erstes],
+          "IFC-Klasse führt weiter oben schon zu einem anderen Element.")
+
+    melde("Typ-Schlüssel", typ_schluessel[typ_schluessel["felder"].map(lambda felder: not felder)], "Felder fehlen.")
+    melde("Typ-Schlüssel", typ_schluessel[typ_schluessel["felder"].map(lambda felder: bool(set(felder) - TYP_FELDER))],
+          f"unbekanntes Feld (erlaubt: {', '.join(sorted(TYP_FELDER))}).")
+    melde("Typ-Schlüssel", typ_schluessel[~typ_schluessel["modus"].isin(["muster", "enthält"])],
+          "Modus muss «Muster» oder «enthält» sein.")
+    melde("Typ-Schlüssel", typ_schluessel[(typ_schluessel["modus"] == "muster")
+                                          & ~typ_schluessel["suchmuster"].map(_gueltiges_muster)],
+          "Suchmuster ist ungültig oder hat keine Gruppe in Klammern.")
+    melde("Mengenart", mengenart[mengenart["mengenspalte"].isna()],
+          "Mengenart muss Stück, Länge, Fläche oder Volumen sein.")
+
+    for gruppe, namen in PFLICHT_EINSTELLUNGEN.items():
+        for name in namen:
+            if not all(einstellungen[gruppe].get(name, (None, None))):
+                fehler.append(f"Blatt «Einstellungen»: Angaben für «{name}» fehlen oder sind unvollständig.")
+    return fehler
+
+
 def lese_zuordnung(quelle=None):
     """Liest die ganze Zuordnung und gibt ein Dictionary zurueck:
 
@@ -185,11 +246,18 @@ def lese_zuordnung(quelle=None):
     if fehlend:
         raise ValueError(f"In der Zuordnung fehlen die Blätter: {', '.join(fehlend)}.")
 
+    elemente, typ_schluessel = lese_elemente(excel), lese_typ_schluessel(excel)
+    mengenart, einstellungen = lese_mengenart(excel), lese_einstellungen(excel)
+    fehler = pruefe_zuordnung(elemente, typ_schluessel, mengenart, einstellungen)
+    if fehler:
+        mehr = f" (und {len(fehler) - 1} weitere Fehler)" if len(fehler) > 1 else ""
+        raise ValueError(f"Zuordnung ungültig. {fehler[0]}{mehr}")
+
     return {
-        "elemente": lese_elemente(excel),
-        "typ_schluessel": lese_typ_schluessel(excel),
-        "mengenart": lese_mengenart(excel),
-        "einstellungen": lese_einstellungen(excel),
+        "elemente": elemente,
+        "typ_schluessel": typ_schluessel,
+        "mengenart": mengenart,
+        "einstellungen": einstellungen,
         "datei": getattr(quelle, "name", str(quelle)),
         "hinweis": hinweis,
     }

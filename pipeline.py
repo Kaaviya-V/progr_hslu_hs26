@@ -27,9 +27,10 @@ from export.preisvorlage import lese_preisvorlage, schreibe_preisvorlage
 from importers.ifc_reader import lese_hochgeladene_ifc, lese_ifc
 from importers.zuordnung_reader import lese_zuordnung
 from mapping.element import mengenauszug, ordne_elemente
+from mapping.preisuebernahme import UEBERNOMMEN, uebernehme_preise
 from mapping.position import bestimme_typ_merkmal, positionen_vorschlagen, setze_status
 from validation.model_checks import FEHLER, HINWEIS, MELDUNG_SPALTEN, hat_fehler, pruefe_modell
-from validation.vorlage_checks import pruefe_vorlage
+from validation.vorlage_checks import pruefe_spalten, pruefe_vorlage
 
 
 def _eine_meldung(schwere, schritt, text):
@@ -75,7 +76,7 @@ def teil_1(ifc_dateien, projekt="", zuordnung_datei=None):
     ergebnis["meldungen"]    enthaelt je Schritt eine Meldungstabelle.
     Danach vorhanden: zuordnung, bauteile, mengenauszug, positionen, vorlage_excel (Bytes).
     """
-    ergebnis = {"gestoppt_bei": None, "meldungen": {}}
+    ergebnis = {"gestoppt_bei": None, "meldungen": {}, "projekt": projekt}
     meldungen = ergebnis["meldungen"]
 
     # Zuordnung zuerst: ihr Blatt «Einstellungen» sagt, wo die Werte im IFC stehen
@@ -119,6 +120,29 @@ def teil_1(ifc_dateien, projekt="", zuordnung_datei=None):
     ergebnis.update(bauteile=bauteile, positionen=positionen,
                     vorlage_excel=schreibe_preisvorlage(positionen, bauteile, projekt))
     return ergebnis
+
+
+def vorlage_mit_preisen(ergebnis_1, fruehere_datei):
+    """Optional zwischen teil_1 und teil_2: neue Preisvorlage mit Preisen einer frueheren Vorlage.
+
+    Gibt ein Dictionary zurueck: fehler (Text oder None), excel (Bytes), meldungen, uebernommen, offen.
+    ergebnis_1 wird nicht veraendert. Bei einem Fehler gibt es kein excel.
+    """
+    try:
+        fruehere = lese_preisvorlage(fruehere_datei)
+    except ValueError as fehler:
+        return {"fehler": str(fehler)}
+    fehlend = pruefe_spalten(fruehere)
+    if fehlend:
+        return {"fehler": "; ".join(meldung["meldung"] for meldung in fehlend)}
+    positionen, meldungen = uebernehme_preise(ergebnis_1["positionen"], fruehere)
+    uebernommen = int((positionen["uebernahme"] == UEBERNOMMEN).sum())
+    if uebernommen == 0:
+        return {"fehler": "Kein einziger Preis konnte übernommen werden. Gehört die frühere Vorlage zu einem "
+                          "anderen Projekt oder einer anderen Zuordnung, oder enthält sie keine Preise?"}
+    return {"fehler": None, "meldungen": meldungen, "uebernommen": uebernommen,
+            "offen": len(positionen) - uebernommen,
+            "excel": schreibe_preisvorlage(positionen, ergebnis_1["bauteile"], ergebnis_1["projekt"])}
 
 
 def teil_2(ergebnis_1, vorlage_datei):

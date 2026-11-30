@@ -26,6 +26,7 @@ def chf(betrag):
 
 
 def _anteil_text(anteil):
+    """Anteil in Prozent; sehr kleine Anteile als «<1%» statt «0%»."""
     return "<1%" if 0 < anteil < 0.005 else f"{anteil:.0%}"
 
 

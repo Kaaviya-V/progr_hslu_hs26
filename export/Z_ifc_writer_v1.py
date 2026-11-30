@@ -213,7 +213,7 @@ if __name__ == "__main__":
     # Ohne Argument nur SIMA + AUSS (klein, schnell), mit ALLE alle 9 Modelle.
     import sys
 
-    from calculation.costs import berechne_kosten
+    from calculation.Z_costs_v1 import berechne_kosten
     from calculation.Z_mapping import ordne_zu
     from importers.Z_ebkp_reader import lese_ebkp_liste
     from importers.ifc_reader import lese_ifc, lese_mehrere_ifc

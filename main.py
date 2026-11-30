@@ -19,7 +19,7 @@ import streamlit as st
 
 from export.excel_writer import sammle_meldungen, schreibe_auffaelligkeiten
 from mapping.position import STATUS_GESCHAETZT, STATUS_KEIN_ELEMENT, STATUS_OHNE_PREIS
-from pipeline import gesamtmodell, teil_1, teil_2
+from pipeline import gesamtmodell, teil_1, teil_2, vorlage_mit_preisen
 from validation.model_checks import FEHLER
 from visualization.charts import chf, diagramm_kosten_je_element
 from visualization.tabellen import (
@@ -90,11 +90,31 @@ with tab_vorlage:
             st.markdown("**1. Preisvorlage herunterladen**")
             st.caption(f"{len(ergebnis['positionen'])} Positionen mit Mengen. In Excel die gelben Felder ausfüllen: "
                        "Einheitspreis, bei Bedarf Mengenart und Bezeichnung.")
-            st.download_button("Preisvorlage herunterladen", ergebnis["vorlage_excel"],
+            with st.expander("Preise aus einer früheren Vorlage übernehmen (optional)"):
+                fruehere_datei = st.file_uploader("Frühere Preisvorlage", type="xlsx")
+            vorlage_excel, uebernahme = ergebnis["vorlage_excel"], None
+            if fruehere_datei is not None:
+                schluessel_p = (schluessel_1, kennung([fruehere_datei]))
+                if zustand.get("schluessel_p") != schluessel_p:
+                    zustand["uebernahme"] = vorlage_mit_preisen(ergebnis, fruehere_datei)
+                    zustand["schluessel_p"] = schluessel_p
+                uebernahme = zustand["uebernahme"]
+                if uebernahme["fehler"]:
+                    st.error(f"{uebernahme['fehler']} Der Download enthält deshalb keine Preise.")
+                    uebernahme = None
+                else:
+                    vorlage_excel = uebernahme["excel"]
+                    st.success(f"{uebernahme['uebernommen']} Preise übernommen, {uebernahme['offen']} Positionen offen.")
+            st.download_button("Preisvorlage herunterladen", vorlage_excel,
                                file_name="KOSTRA_Preisvorlage.xlsx", mime=EXCEL_TYP, type="primary", width="stretch")
         with rechts.container(border=True):
             st.markdown("**2. Ausgefüllte Vorlage hochladen**")
             vorlage_datei = st.file_uploader("Ausgefüllte Preisvorlage", type="xlsx")
+
+        if uebernahme and len(uebernahme["meldungen"]):
+            with st.expander(f"Meldungen zur Preisübernahme ({len(uebernahme['meldungen'])})"):
+                st.dataframe(meldungen_tabelle_v2(uebernahme["meldungen"])[["Position", "Excel-Zeile", "Meldung"]],
+                             hide_index=True, width="stretch")
 
         if vorlage_datei is not None:
             schluessel_2 = (schluessel_1, kennung([vorlage_datei]))

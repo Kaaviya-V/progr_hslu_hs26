@@ -230,7 +230,7 @@ def schreibe_auffaelligkeiten(meldungen_je_schritt, bauteile=None, ziel=None):
 
 if __name__ == "__main__":
     # Test im Terminal: python -m export.Z_excel_writer_v1
-    from calculation.costs import berechne_kosten
+    from calculation.Z_costs_v1 import berechne_kosten
     from calculation.Z_mapping import ordne_zu
     from importers.Z_ebkp_reader import lese_ebkp_liste
     from importers.ifc_reader import lese_alle_ifc

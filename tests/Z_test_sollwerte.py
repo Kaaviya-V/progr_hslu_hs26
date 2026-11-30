@@ -12,7 +12,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from calculation.costs import berechne_kosten, berechne_total
+from calculation.Z_costs_v1 import berechne_kosten, berechne_total
 from calculation.Z_mapping import ordne_zu
 from importers.Z_ebkp_reader import lese_ebkp_liste
 from importers.ifc_reader import lese_alle_ifc

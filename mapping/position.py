@@ -10,6 +10,8 @@ import re
 
 import pandas as pd
 
+from export.excel_texte import ohne_steuerzeichen
+
 PASST_IMMER = "*"
 
 
@@ -148,10 +150,13 @@ def positionen_vorschlagen(bauteile, mengenart):
 
 
 def vergleichstext(wert):
-    """Fuer Vergleiche: bereinigt und klein geschrieben; leer/None/NaN -> ""."""
+    """Fuer Vergleiche: bereinigt und klein geschrieben; leer/None/NaN -> "".
+
+    Steuerzeichen fallen weg, weil sie auch beim Schreiben der Vorlage nach Excel wegfallen.
+    """
     if wert is None or (isinstance(wert, float) and pd.isna(wert)):
         return ""
-    return " ".join(str(wert).split()).lower()
+    return " ".join(ohne_steuerzeichen(str(wert)).split()).lower()
 
 
 def ordne_positionen(bauteile, vorlage):

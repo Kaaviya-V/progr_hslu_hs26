@@ -41,7 +41,8 @@ streamlit run main.py
 Der Browser öffnet sich unter `http://localhost:8501`.
 
 1. Links die IFC-Dateien hochladen, bei Bedarf auch eine eigene Zuordnung.
-2. Im Tab «Preisvorlage» die Vorlage herunterladen.
+2. Im Tab «Preisvorlage» die Vorlage herunterladen. Wer dort eine frühere, ausgefüllte Vorlage hochlädt,
+   erhält Preise und Mengenarten gleicher Positionen übernommen. Offene Positionen sind orange.
 3. In Excel die gelben Felder ausfüllen: Einheitspreis, bei Bedarf Mengenart und Bezeichnung.
    Element, IFC-Klasse und Typ-Merkmal verbinden die Zeile mit den Bauteilen und bleiben unverändert.
 4. Die ausgefüllte Vorlage im selben Tab hochladen.
@@ -130,8 +131,10 @@ validation/model_checks.py      Modell prüfen
 validation/vorlage_checks.py    ausgefüllte Preisvorlage prüfen
 mapping/element.py              Stufe 1: Bauteil → Element
 mapping/position.py             Stufe 2: Typ-Merkmal, Positionen, Status
+mapping/preisuebernahme.py      Preise aus einer früheren Vorlage übernehmen
 calculation/costs.py            Mengen und Kosten je Position, Element und Hauptgruppe
 export/preisvorlage.py          Preisvorlage schreiben und einlesen
+export/excel_texte.py           Texte sicher nach Excel schreiben
 export/excel_writer.py          Kostenschätzung und Auffälligkeiten als Excel
 export/ifc_writer.py            IFC-Gesamtmodell mit Pset_KOSTRA
 visualization/charts.py         Diagramm Kosten je Element
@@ -152,7 +155,8 @@ python -m pytest tests -v
 
 Die Tests vergleichen Elemente, Positionen, Mengen und Kosten mit den Sollwerten des Beispielprojekts
 (9 Fachmodelle, 852 Bauteile). Toleranz: ±0.01 bei der Menge, ±1 CHF beim Total. Die Testdaten liegen
-nur lokal. Fehlen sie, werden die Tests übersprungen.
+nur lokal. Fehlen sie, werden diese Tests übersprungen. Die Tests zu Ablauf und Preisübernahme arbeiten mit
+erfundenen Daten und laufen immer.
 
 ## Grenzen
 

@@ -15,12 +15,21 @@ SPALTEN = MELDUNG_SPALTEN + ["position", "excel_zeile"]
 
 # Spalten, ohne die nicht gerechnet werden kann: interner Name -> Spaltenkopf in Excel
 PFLICHTSPALTEN = {
+    "position": "Position",
     "ebkp_element": "Element",
+    "ebkp_bezeichnung": "Element-Bezeichnung",
     "ifc_klasse": "IFC-Klasse",
     "typ_merkmal": "Typ-Merkmal",
+    "bezeichnung": "Bezeichnung",
     "mengenart": "Mengenart",
     "einheitspreis": "Einheitspreis (CHF)",
 }
+
+
+def _allgemein(schwere, pruefung, text):
+    """Meldung zur ganzen Vorlage (ohne Zeile und ohne Bauteil)."""
+    return {"schwere": schwere, "pruefung": pruefung, "guid": None, "fachmodell": None, "meldung": text,
+            "position": None, "excel_zeile": None}
 
 
 def _zu_position(schwere, pruefung, position, text):
@@ -104,6 +113,17 @@ def pruefe_abgleich(vorlage, bauteile):
     """
     meldungen = []
     zugeordnet = ordne_positionen(bauteile[bauteile["ebkp_element"].notna()], vorlage)
+
+    # Passt die Vorlage ueberhaupt? Sonst waere das Total 0 und der Grund kaum zu erkennen
+    ohne_position = int(zugeordnet["zuordnung_art"].isna().sum())
+    if len(zugeordnet) and ohne_position == len(zugeordnet):
+        text = ("Die Vorlage passt nicht zum Modell: Kein einziges Bauteil hat darin eine Position. "
+                "Gehört sie zu einem anderen Projekt oder wurde sie mit einer anderen Zuordnung erzeugt?")
+        return [_allgemein(FEHLER, "Vorlage passt nicht", text)]
+    if ohne_position > len(zugeordnet) / 2:
+        text = (f"{ohne_position} von {len(zugeordnet)} Bauteilen haben keine Position in der Vorlage. "
+                "Gehört sie zu diesem Modellstand?")
+        meldungen.append(_allgemein(HINWEIS, "Vorlage passt nicht", text))
 
     for _, bauteil in zugeordnet[zugeordnet["zuordnung_art"] != "exakt"].iterrows():
         kombination = f"{bauteil['ebkp_element']} / {bauteil['klasse']} / {bauteil['typ_merkmal']}"

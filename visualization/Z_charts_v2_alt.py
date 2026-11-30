@@ -70,7 +70,7 @@ def diagramm_kosten_je_gruppe(kosten):
 
 if __name__ == "__main__":
     # Test im Terminal: python -m visualization.Z_charts_v2_alt  -> speichert daten/diagramm_test.html
-    from calculation.costs import berechne_kosten
+    from calculation.Z_costs_v1 import berechne_kosten
     from calculation.Z_mapping import ordne_zu
     from importers.Z_ebkp_reader import lese_ebkp_liste
     from importers.ifc_reader import lese_alle_ifc

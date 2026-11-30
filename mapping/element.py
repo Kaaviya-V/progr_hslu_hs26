@@ -90,6 +90,7 @@ def alle_treffer(bauteil, elemente):
 
 
 def _meldung(schwere, bauteil, text):
+    """Baut eine Meldungszeile fuer ein Bauteil."""
     return {"schwere": schwere, "pruefung": PRUEFUNG, "guid": bauteil["guid"],
             "fachmodell": bauteil["fachmodell"], "meldung": text}
 
@@ -183,7 +184,8 @@ if __name__ == "__main__":
     ist = bauteile["ebkp_element"].value_counts()
     print("\nAnzahl Elemente:", len(ist), "(Soll: 32)")
     for element, anzahl in soll.items():
-        print(f"  {element:6} {ist.get(element, 0):4}  Soll {anzahl:4}  {'ok' if ist.get(element, 0) == anzahl else 'FALSCH'}")
+        urteil = "ok" if ist.get(element, 0) == anzahl else "FALSCH"
+        print(f"  {element:6} {ist.get(element, 0):4}  Soll {anzahl:4}  {urteil}")
 
     print("\nMengenauszug je Element:")
     print(mengenauszug(bauteile).round(2).to_string(index=False))

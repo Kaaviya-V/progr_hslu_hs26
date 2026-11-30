@@ -7,12 +7,15 @@ Die Positionen selbst bestimmt mapping/position.py (positionen_vorschlagen).
 """
 
 import io
+import math
 from pathlib import Path
 
 import pandas as pd
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.datavalidation import DataValidation
+
+from export.excel_texte import als_text, ohne_steuerzeichen
 
 # Spalten im Blatt «Positionen»: (Spaltenkopf in Excel, Spalte der Positionstabelle, Breite).
 # Spalten ohne Positionsspalte (None) werden mit Formeln oder leer gefuellt.
@@ -46,6 +49,7 @@ EINHEITEN_TEXT = '"Stk","m","m²","m³"'
 
 FARBE_DUNKEL = "0F5257"
 GELB = PatternFill("solid", fgColor="FFF2CC")
+ORANGE = PatternFill("solid", fgColor="F8CBAD")     # Preis fehlt nach der Uebernahme aus einer frueheren Vorlage
 
 
 def _formeln(zeile):
@@ -63,10 +67,13 @@ def _formeln(zeile):
 
 def _blatt_positionen(blatt, positionen, projekt):
     """Fuellt das Blatt «Positionen»: Titel, Spaltenkoepfe in Zeile 4, Daten ab Zeile 5, Total."""
-    blatt.append([f"Preisvorlage {projekt}".strip()])
+    blatt.append([ohne_steuerzeichen(f"Preisvorlage {projekt}".strip())])
     blatt.append(["Gelbe Felder ausfüllen: Einheitspreis, bei Bedarf Mengenart und Bezeichnung. "
                   "Element, IFC-Klasse und Typ-Merkmal nicht ändern, sie verbinden die Zeile mit den Bauteilen."])
     blatt.append([])
+    if "uebernahme" in positionen.columns:
+        blatt["A3"] = "Orange: kein Preis aus der früheren Vorlage, bitte ergänzen (Grund in Spalte Hinweis)."
+        blatt["A3"].fill = ORANGE
     blatt.append([kopf for kopf, _, _ in SPALTEN])
     blatt["A1"].font = Font(bold=True, size=14, color=FARBE_DUNKEL)
     for zelle in blatt[KOPFZEILE]:
@@ -84,9 +91,16 @@ def _blatt_positionen(blatt, positionen, projekt):
                 werte.append(None if wert == "" else wert)
             else:
                 werte.append(formeln.get(buchstabe))     # P (Einheitspreis) bleibt leer
-        blatt.append(werte)
+        blatt.append([ohne_steuerzeichen(wert) for wert in werte])
+        for (_, spalte, _), zelle in zip(SPALTEN, blatt[zeile]):
+            if spalte is not None:           # nur unsere eigenen Formeln (N, O, Q) bleiben Formeln
+                als_text(zelle)
         for buchstabe in "FMP":
             blatt[f"{buchstabe}{zeile}"].fill = GELB
+        if "uebernahme" in positionen.columns:       # Preise aus einer frueheren Vorlage (mapping/preisuebernahme.py)
+            blatt[f"P{zeile}"].value = position["einheitspreis"]
+            if position["einheitspreis"] is None:
+                blatt[f"P{zeile}"].fill = ORANGE
 
     letzte = ERSTE_DATENZEILE + len(positionen) - 1
     total_zeile = letzte + 2
@@ -123,7 +137,9 @@ def _blatt_ohne_element(blatt, bauteile):
         zelle.font = Font(bold=True)
     ohne = bauteile[bauteile["ebkp_element"].isna()]
     for _, bauteil in ohne.iterrows():
-        blatt.append([bauteil.get(spalte) for _, spalte in SPALTEN_OHNE_ELEMENT])
+        blatt.append([ohne_steuerzeichen(bauteil.get(spalte)) for _, spalte in SPALTEN_OHNE_ELEMENT])
+        for zelle in blatt[blatt.max_row]:
+            als_text(zelle)
     for buchstabe, breite in zip("ABCDEF", [24, 12, 30, 40, 40, 40]):
         blatt.column_dimensions[buchstabe].width = breite
 
@@ -131,7 +147,8 @@ def _blatt_ohne_element(blatt, bauteile):
 def schreibe_preisvorlage(positionen, bauteile, projekt="", ziel=None):
     """Erzeugt die Preisvorlage und gibt sie als Bytes zurueck (fuer st.download_button).
 
-    positionen: Tabelle aus mapping/position.py positionen_vorschlagen
+    positionen: Tabelle aus mapping/position.py positionen_vorschlagen,
+                optional mit Preisen aus mapping/preisuebernahme.py uebernehme_preise
     bauteile:   Bauteiltabelle nach Stufe 1 (fuer das Blatt «Ohne Element»)
     ziel:       optionaler Dateipfad; dann wird die Vorlage zusaetzlich dort gespeichert.
     """
@@ -172,6 +189,19 @@ def _mengenart(text):
     return text
 
 
+def _preis(wert):
+    """Einheitspreis als Zahl. Auch Text mit Tausender-Apostroph («65'000») gilt; alles Unklare -> NaN.
+
+    Kommas bleiben unklar: «1,500» koennte 1.5 oder 1500 heissen. Wahr/Falsch waere fuer Python 1/0.
+    """
+    if isinstance(wert, bool):
+        return float("nan")
+    if isinstance(wert, str):
+        wert = wert.strip().replace("'", "").replace("’", "")
+    zahl = pd.to_numeric(wert, errors="coerce") if isinstance(wert, (str, int, float)) else float("nan")
+    return float(zahl) if math.isfinite(zahl) else float("nan")
+
+
 def lese_preisvorlage(quelle):
     """Liest die ausgefuellte Preisvorlage (Pfad oder hochgeladene Datei) als Tabelle, eine Zeile je Position.
 
@@ -189,7 +219,8 @@ def lese_preisvorlage(quelle):
         raise ValueError("In der Preisvorlage fehlt das Blatt «Positionen». "
                          "Bitte die vom Programm erzeugte Vorlage verwenden.")
 
-    vorlage = excel.parse("Positionen", header=KOPFZEILE - 1)    # pandas zaehlt ab 0: Excel-Zeile 4 = 3
+    # header: pandas zaehlt ab 0, Excel-Zeile 4 = 3. Preise unveraendert lesen, sonst wuerde WAHR zu 1
+    vorlage = excel.parse("Positionen", header=KOPFZEILE - 1, dtype={"Einheitspreis (CHF)": object})
     vorlage.columns = [_zelltext(spalte) for spalte in vorlage.columns]
     vorlage = vorlage.rename(columns=SPALTEN_EINLESEN)
     vorlage["excel_zeile"] = vorlage.index + ERSTE_DATENZEILE
@@ -203,7 +234,7 @@ def lese_preisvorlage(quelle):
         vorlage["mengenart"] = vorlage["mengenart"].map(_mengenart)
     if "einheitspreis" in vorlage.columns:
         vorlage["einheitspreis_text"] = vorlage["einheitspreis"].map(_zelltext)
-        vorlage["einheitspreis"] = pd.to_numeric(vorlage["einheitspreis"], errors="coerce")
+        vorlage["einheitspreis"] = vorlage["einheitspreis"].map(_preis).astype(float)
     return vorlage.reset_index(drop=True)
 
 
@@ -221,7 +252,7 @@ if __name__ == "__main__":
     bauteile = bestimme_typ_merkmal(bauteile, zuordnung["typ_schluessel"])
     positionen = positionen_vorschlagen(bauteile, zuordnung["mengenart"])
 
-    ziel = "daten/ausgabe/Preisvorlage_25.011.xlsx"
+    ziel = "daten/ausgabe/Selbsttest_Preisvorlage.xlsx"
     daten = schreibe_preisvorlage(positionen, bauteile, "25.011 Sanierung Gimenenstrasse", ziel=ziel)
     print(f"Geschrieben: {ziel} ({len(daten) // 1024} KB)")
     print("Positionen:", len(positionen), "(Soll: 146)")

@@ -12,7 +12,7 @@ Ausfuehren im Terminal: python Z_pipeline_v1.py [ifc-ordner] [ebkp-liste] [ziel.
 import sys
 from pathlib import Path
 
-from calculation.costs import berechne_kosten, berechne_total
+from calculation.Z_costs_v1 import berechne_kosten, berechne_total
 from calculation.Z_mapping import ordne_zu
 from export.Z_excel_writer_v1 import schreibe_kostenschaetzung
 from importers.Z_ebkp_reader import lese_ebkp_liste

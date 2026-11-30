@@ -19,6 +19,7 @@ import pandas as pd
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from export.excel_texte import als_text, ohne_steuerzeichen
 from mapping.position import STATUS_GESCHAETZT, STATUS_KEIN_ELEMENT, STATUS_OHNE_PREIS, STATUS_TYP
 from validation.model_checks import FEHLER
 
@@ -105,7 +106,7 @@ MAX_SPALTENBREITE = 60
 def _waehle_spalten(tabelle, spalten):
     """Nimmt die gewuenschten Spalten (falls vorhanden) und gibt ihnen die Excel-Namen."""
     vorhanden = [s for s in spalten if s in tabelle.columns]
-    return tabelle[vorhanden].rename(columns=spalten)
+    return tabelle[vorhanden].rename(columns=spalten).map(ohne_steuerzeichen)
 
 
 def _gestalte_blatt(blatt):
@@ -119,9 +120,7 @@ def _gestalte_blatt(blatt):
         for zelle in spalte[1:]:
             if format_:
                 zelle.number_format = format_
-            # Texte aus IFC/Vorlage, die mit «=» beginnen, duerfen keine Excel-Formel werden
-            if zelle.data_type == "f":
-                zelle.data_type = "s"
+            als_text(zelle)
         # Breite nach dem laengsten Text; Zahlen werden formatiert angezeigt und sind nie so lang
         laengste = max(len(str(z.value)) if isinstance(z.value, str) else 12 for z in spalte if z.value is not None)
         blatt.column_dimensions[get_column_letter(spalte[0].column)].width = min(laengste + 2, MAX_SPALTENBREITE)
