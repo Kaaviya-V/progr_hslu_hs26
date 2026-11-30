@@ -3,7 +3,7 @@
 Alle Blaetter haben den Titel in Zeile 1-2, die Spaltenkoepfe in Zeile 4
 und die Daten ab Zeile 5. Die Spalten werden auf einheitliche, neutrale Namen
 umbenannt, damit der Rest des Programms nicht von der Excel-Beschriftung abhaengt.
-Geprueft wird hier noch nichts, das macht validation/list_checks.py.
+Geprueft wird hier noch nichts, das macht validation/Z_list_checks.py.
 """
 
 import pandas as pd
@@ -138,7 +138,7 @@ def lese_ebkp_liste(pfad):
     """Liest alle drei Blaetter und gibt (positionen, zuordnung, einstellungen) zurueck.
 
     Ist die Datei kein Excel oder fehlt ein Blatt, gibt es einen ValueError mit verstaendlichem Text.
-    Fehlende Spalten in Positionen/Zuordnung meldet dagegen list_checks (als Pruefmeldung).
+    Fehlende Spalten in Positionen/Zuordnung meldet dagegen Z_list_checks (als Pruefmeldung).
     """
     try:
         vorhanden = pd.ExcelFile(pfad).sheet_names
@@ -151,7 +151,7 @@ def lese_ebkp_liste(pfad):
 
 
 if __name__ == "__main__":
-    # Test im Terminal: python -m importers.ebkp_reader
+    # Test im Terminal: python -m importers.Z_ebkp_reader
     from importers.ifc_reader import EINSTELLUNGEN_STANDARD
 
     pd.set_option("display.width", 200)

@@ -133,8 +133,8 @@ def ordne_zu(bauteile, zuordnung, positionen):
 
 
 if __name__ == "__main__":
-    # Test im Terminal: python -m calculation.mapping
-    from importers.ebkp_reader import lese_ebkp_liste
+    # Test im Terminal: python -m calculation.Z_mapping
+    from importers.Z_ebkp_reader import lese_ebkp_liste
     from importers.ifc_reader import lese_alle_ifc
 
     pd.set_option("display.width", 200)

@@ -10,7 +10,7 @@ import numbers
 
 import pandas as pd
 
-from importers.ebkp_reader import MENGENARTEN
+from importers.Z_ebkp_reader import MENGENARTEN
 from importers.ifc_reader import EINSTELLUNGEN_STANDARD
 from validation.model_checks import FEHLER, HINWEIS, hat_fehler  # noqa: F401 (hat_fehler fuer main.py)
 
@@ -167,8 +167,8 @@ def pruefe_liste(positionen, zuordnung, einstellungen):
 
 
 if __name__ == "__main__":
-    # Test im Terminal: python -m validation.list_checks
-    from importers.ebkp_reader import lese_ebkp_liste
+    # Test im Terminal: python -m validation.Z_list_checks
+    from importers.Z_ebkp_reader import lese_ebkp_liste
 
     pd.set_option("display.width", 200)
     pd.set_option("display.max_colwidth", 80)

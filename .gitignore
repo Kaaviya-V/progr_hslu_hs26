@@ -2,3 +2,7 @@ myenv/
 daten/
 __pycache__/
 .pytest_cache/
+config/zuordnung.xlsx
+daten/test/
+CLAUDE.md
+ABLAUF.md

@@ -73,8 +73,8 @@ def diagramm_kosten_je_gruppe(kosten):
 if __name__ == "__main__":
     # Test im Terminal: python -m visualization.charts  -> speichert daten/diagramm_test.png
     from calculation.costs import berechne_kosten
-    from calculation.mapping import ordne_zu
-    from importers.ebkp_reader import lese_ebkp_liste
+    from calculation.Z_mapping import ordne_zu
+    from importers.Z_ebkp_reader import lese_ebkp_liste
     from importers.ifc_reader import lese_alle_ifc
 
     positionen, zuordnung, einstellungen = lese_ebkp_liste("daten/eBKP-T_Preisliste_Zuordnung.xlsx")

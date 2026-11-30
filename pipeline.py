@@ -13,11 +13,11 @@ import sys
 from pathlib import Path
 
 from calculation.costs import berechne_kosten, berechne_total
-from calculation.mapping import ordne_zu
+from calculation.Z_mapping import ordne_zu
 from export.excel_writer import schreibe_kostenschaetzung
-from importers.ebkp_reader import lese_ebkp_liste
+from importers.Z_ebkp_reader import lese_ebkp_liste
 from importers.ifc_reader import lese_mehrere_ifc
-from validation.list_checks import pruefe_liste
+from validation.Z_list_checks import pruefe_liste
 from validation.model_checks import FEHLER, hat_fehler, pruefe_modell
 
 

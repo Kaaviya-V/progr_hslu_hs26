@@ -97,15 +97,15 @@ pipeline.py                   Ganzer Ablauf im Terminal
 importers/ifc_reader.py       Bauteile, GUIDs, Hierarchie, Property-Sets, Mengen lesen
 importers/sources.py          Ersatzquellen aus der IFC-Hierarchie (ohne GoBau)
 importers/geometry.py         Mengen aus der Geometrie (3. Mengenquelle)
-importers/ebkp_reader.py      eBKP-T-Liste lesen
+importers/Z_ebkp_reader.py    eBKP-T-Liste lesen
 validation/model_checks.py    Modell prüfen
-validation/list_checks.py     Liste prüfen
-calculation/mapping.py        Regeln anwenden, Lücken und Konflikte
+validation/Z_list_checks.py   Liste prüfen
+calculation/Z_mapping.py      Regeln anwenden, Lücken und Konflikte
 calculation/costs.py          Mengen und Kosten je Position
 export/excel_writer.py        Excel-Kostenschätzung und Auffälligkeiten
 export/ifc_writer.py          IFC-Gesamtmodell mit Pset_KOSTRA
 visualization/charts.py       Diagramm Kosten je Gruppe
-tests/test_sollwerte.py       Vergleich mit den Sollwerten
+tests/Z_test_sollwerte.py     Vergleich mit den Sollwerten (Version 1)
 daten/                        IFC-Modelle und Liste (nur lokal, nicht im Repository)
 ```
 
@@ -122,7 +122,7 @@ und ±1 CHF bei den Kosten, weil das Kontrollblatt mit gerundeten Mengen rechnet
 in `daten/`, werden die Tests übersprungen.
 
 Zusätzlich hat jedes Modul einen Selbsttest, der mit `python -m <modul>` läuft, z.B.
-`python -m calculation.mapping`.
+`python -m calculation.Z_mapping`.
 
 ## Grenzen
 

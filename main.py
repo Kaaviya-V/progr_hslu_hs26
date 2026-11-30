@@ -18,12 +18,12 @@ from io import BytesIO
 import streamlit as st
 
 from calculation.costs import berechne_kosten, berechne_total
-from calculation.mapping import ordne_zu
+from calculation.Z_mapping import ordne_zu
 from export.excel_writer import sammle_meldungen, schreibe_auffaelligkeiten, schreibe_kostenschaetzung
 from export.ifc_writer import oeffne_hochgeladene_ifc, schreibe_gesamtmodell
-from importers.ebkp_reader import lese_ebkp_liste
+from importers.Z_ebkp_reader import lese_ebkp_liste
 from importers.ifc_reader import EINSTELLUNGEN_STANDARD, lese_hochgeladene_ifc
-from validation.list_checks import pruefe_liste
+from validation.Z_list_checks import pruefe_liste
 from validation.model_checks import FEHLER, hat_fehler, pruefe_modell
 from visualization.charts import chf, diagramm_kosten_je_gruppe
 from visualization.tabellen import (

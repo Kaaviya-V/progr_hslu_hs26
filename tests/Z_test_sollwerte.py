@@ -13,10 +13,10 @@ import pandas as pd
 import pytest
 
 from calculation.costs import berechne_kosten, berechne_total
-from calculation.mapping import ordne_zu
-from importers.ebkp_reader import lese_ebkp_liste
+from calculation.Z_mapping import ordne_zu
+from importers.Z_ebkp_reader import lese_ebkp_liste
 from importers.ifc_reader import lese_alle_ifc
-from validation.list_checks import pruefe_liste
+from validation.Z_list_checks import pruefe_liste
 from validation.model_checks import hat_fehler, pruefe_modell
 
 DATEN = Path(__file__).parent.parent / "daten"

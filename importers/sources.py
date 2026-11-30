@@ -55,8 +55,8 @@ def ergaenze_felder(bauteile, felder=("bereich", "bauteilgruppe", "typ_schicht",
 if __name__ == "__main__":
     # Test im Terminal: python -m importers.sources
     from calculation.costs import berechne_kosten, berechne_total
-    from calculation.mapping import ordne_zu
-    from importers.ebkp_reader import lese_ebkp_liste
+    from calculation.Z_mapping import ordne_zu
+    from importers.Z_ebkp_reader import lese_ebkp_liste
     from importers.ifc_reader import lese_alle_ifc
 
     pd.set_option("display.width", 220)

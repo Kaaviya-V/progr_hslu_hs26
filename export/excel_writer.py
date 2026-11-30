@@ -231,10 +231,10 @@ def schreibe_auffaelligkeiten(meldungen_je_schritt, bauteile=None, ziel=None):
 if __name__ == "__main__":
     # Test im Terminal: python -m export.excel_writer
     from calculation.costs import berechne_kosten
-    from calculation.mapping import ordne_zu
-    from importers.ebkp_reader import lese_ebkp_liste
+    from calculation.Z_mapping import ordne_zu
+    from importers.Z_ebkp_reader import lese_ebkp_liste
     from importers.ifc_reader import lese_alle_ifc
-    from validation.list_checks import pruefe_liste
+    from validation.Z_list_checks import pruefe_liste
     from validation.model_checks import pruefe_modell
 
     liste = Path("daten/eBKP-T_Preisliste_Zuordnung.xlsx")

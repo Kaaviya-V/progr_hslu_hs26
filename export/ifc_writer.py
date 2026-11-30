@@ -214,8 +214,8 @@ if __name__ == "__main__":
     import sys
 
     from calculation.costs import berechne_kosten
-    from calculation.mapping import ordne_zu
-    from importers.ebkp_reader import lese_ebkp_liste
+    from calculation.Z_mapping import ordne_zu
+    from importers.Z_ebkp_reader import lese_ebkp_liste
     from importers.ifc_reader import lese_ifc, lese_mehrere_ifc
 
     alle = len(sys.argv) > 1 and sys.argv[1].upper() == "ALLE"
