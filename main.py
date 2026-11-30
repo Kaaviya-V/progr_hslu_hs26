@@ -19,7 +19,7 @@ import streamlit as st
 
 from export.excel_writer import sammle_meldungen, schreibe_auffaelligkeiten
 from mapping.position import STATUS_GESCHAETZT, STATUS_KEIN_ELEMENT, STATUS_OHNE_PREIS
-from pipeline import teil_1, teil_2
+from pipeline import gesamtmodell, teil_1, teil_2
 from validation.model_checks import FEHLER
 from visualization.charts import chf, diagramm_kosten_je_element
 from visualization.tabellen import (
@@ -230,4 +230,14 @@ with tab_export:
                                mime=EXCEL_TYP, type="primary", width="stretch")
         with ifc_kachel.container(border=True):
             st.markdown("**Gesamtmodell (IFC)**")
-            st.caption("Wird noch auf Version 2 umgestellt.")
+            st.caption("Alle Fachmodelle in einer Datei, jedes Bauteil mit Pset_KOSTRA und Element")
+            # Erst auf Knopfdruck (einige Sekunden, grosse Datei); gilt nur fuer genau diese Uploads
+            gespeichert = zustand.get("gesamtmodell")
+            if gespeichert is None or gespeichert[0] != zustand["schluessel_2"]:
+                if st.button("Gesamtmodell erstellen", width="stretch"):
+                    with st.spinner("Gesamtmodell wird erstellt …"):
+                        zustand["gesamtmodell"] = (zustand["schluessel_2"], gesamtmodell(ergebnis, ifc_dateien))
+                    st.rerun()
+            else:
+                st.download_button(f"IFC herunterladen ({len(gespeichert[1]) / 1e6:.0f} MB)", gespeichert[1],
+                                   file_name="KOSTRA_Gesamtmodell.ifc", mime="application/x-step", width="stretch")

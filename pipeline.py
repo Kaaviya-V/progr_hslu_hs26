@@ -3,13 +3,15 @@
 teil_1: Schritte 1-4  IFC einlesen, Modell pruefen, Elemente zuordnen, Preisvorlage erzeugen
         (dazwischen traegt der Nutzer in Excel die Einheitspreise ein)
 teil_2: Schritt 5     ausgefuellte Vorlage einlesen, pruefen, Kosten berechnen
-        Schritt 6     Kostenschaetzung als Excel (Gesamtmodell als IFC folgt)
+        Schritt 6     Kostenschaetzung als Excel
+gesamtmodell:         Schritt 6, optional: IFC-Gesamtmodell (dauert einige Sekunden)
 
 Beide Teile halten an, sobald eine Pruefung einen Fehler meldet (Hinweise erlauben das Weiterfahren).
 
 Im Terminal:
   python pipeline.py                          Vorlage nach daten/ausgabe/ schreiben (ueberschreibt nie)
   python pipeline.py <ausgefuellt.xlsx>       Kosten mit dieser Vorlage berechnen
+  python pipeline.py <ausgefuellt.xlsx> <gesamt.ifc>   dazu das Gesamtmodell speichern (ueberschreibt nie)
 """
 
 import sys
@@ -20,6 +22,7 @@ import pandas as pd
 
 from calculation.costs import berechne_kosten_v2
 from export.excel_writer import schreibe_kostenschaetzung
+from export.ifc_writer import oeffne_ifc, schreibe_gesamtmodell
 from export.preisvorlage import lese_preisvorlage, schreibe_preisvorlage
 from importers.ifc_reader import lese_hochgeladene_ifc, lese_ifc
 from importers.zuordnung_reader import lese_zuordnung
@@ -155,6 +158,14 @@ def teil_2(ergebnis_1, vorlage_datei):
     return ergebnis
 
 
+def gesamtmodell(ergebnis_2, ifc_dateien):
+    """Schritt 6, optional: IFC-Gesamtmodell als Bytes. ergebnis_2 kommt aus teil_2."""
+    if "kosten" not in ergebnis_2:
+        raise ValueError("Das Gesamtmodell braucht berechnete Kosten (Teil 2 ohne Fehler).")
+    return schreibe_gesamtmodell(oeffne_ifc(ifc_dateien), ergebnis_2["kosten"]["bauteile"],
+                                 beispiel=bool(ergebnis_2["zuordnung"]["hinweis"]))
+
+
 def zusammenfassung_text(ergebnis):
     """Kurzer Text fuer das Terminal: Meldungen je Schritt, dann Stopp oder Ergebnis."""
     zeilen = []
@@ -174,10 +185,21 @@ def zusammenfassung_text(ergebnis):
 
 
 if __name__ == "__main__":
-    ergebnis = teil_1(sorted(Path("daten").glob("*.ifc")))
+    ifc_dateien = sorted(Path("daten").glob("*.ifc"))
+    ergebnis = teil_1(ifc_dateien)
     if len(sys.argv) > 1 and not ergebnis["gestoppt_bei"]:
         ergebnis = teil_2(ergebnis, sys.argv[1])
     print(zusammenfassung_text(ergebnis))
+    if len(sys.argv) > 2 and "kosten" in ergebnis:
+        ziel = Path(sys.argv[2])
+        if ziel.exists():
+            print(f"Nicht gespeichert: {ziel} gibt es schon.")
+        elif ziel.resolve().parent == Path("daten").resolve():
+            print("Nicht gespeichert: In daten/ würde es als Fachmodell mitgelesen. Bitte daten/ausgabe/ verwenden.")
+        else:
+            ziel.parent.mkdir(parents=True, exist_ok=True)
+            ziel.write_bytes(gesamtmodell(ergebnis, ifc_dateien))
+            print("Gespeichert:", ziel)
     if len(sys.argv) == 1 and not ergebnis["gestoppt_bei"]:
         ziel = Path("daten/ausgabe/Preisvorlage.xlsx")
         if ziel.exists():

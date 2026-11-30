@@ -15,7 +15,7 @@ eine Kostenschätzung als Excel. **Jede Zahl lässt sich über die GUID auf das 
 3. **Elemente zuordnen:** über Stichwörter, sonst über die IFC-Klasse. Ergebnis ist ein Mengenauszug je Element.
 4. **Preisvorlage herunterladen:** eine Zeile je Element, IFC-Klasse und Typ, mit Mengen
 5. **Ausgefüllte Vorlage hochladen:** prüfen, Bauteile den Positionen zuordnen, Kosten = Menge × Einheitspreis
-6. **Exportieren:** Kostenschätzung als Excel
+6. **Exportieren:** Kostenschätzung als Excel, auf Wunsch IFC-Gesamtmodell
 
 Fehler halten den Ablauf an, Hinweise nicht. Alle Meldungen lassen sich als Excel herunterladen.
 
@@ -45,7 +45,7 @@ Der Browser öffnet sich unter `http://localhost:8501`.
 3. In Excel die gelben Felder ausfüllen: Einheitspreis, bei Bedarf Mengenart und Bezeichnung.
    Element, IFC-Klasse und Typ-Merkmal verbinden die Zeile mit den Bauteilen und bleiben unverändert.
 4. Die ausgefüllte Vorlage im selben Tab hochladen.
-5. Im Tab «Export» die Kostenschätzung herunterladen.
+5. Im Tab «Export» die Kostenschätzung und auf Wunsch das Gesamtmodell herunterladen.
 
 Beenden mit **Ctrl+C** im Terminal.
 
@@ -56,6 +56,7 @@ Die IFC-Dateien liegen dafür im Ordner `daten/`.
 ```powershell
 python pipeline.py                      # schreibt daten/ausgabe/Preisvorlage.xlsx (überschreibt nie)
 python pipeline.py <ausgefuellt.xlsx>   # prüft die Vorlage und zeigt das Total
+python pipeline.py <ausgefuellt.xlsx> daten/ausgabe/gesamt.ifc   # speichert dazu das Gesamtmodell
 ```
 
 ## Eingabedaten
@@ -109,8 +110,10 @@ python -m config.erstelle_beispiel
 
 Fehlen Preise oder Mengen, wird das Total als unvollständig gekennzeichnet.
 
-Das **IFC-Gesamtmodell** (alle Fachmodelle in einer Datei, mit Kosten je Bauteil) wird noch auf
-Version 2 umgestellt. Die Originalmodelle werden nie verändert.
+- **IFC-Gesamtmodell:** alle Fachmodelle unter einem IfcProject, die GUIDs der Bauteile bleiben unverändert.
+  Jedes Bauteil trägt das Property-Set `Pset_KOSTRA` (Element, Position, Status, Menge, Einheitspreis, Kosten,
+  Herkunft) und sein Element als IfcClassificationReference. Die Originalmodelle werden nie verändert.
+  Wurde das Modell mit einer echten Zuordnung erzeugt, enthält es eBKP-T-Codes (Lizenz beachten).
 
 ## Projektstruktur
 
@@ -130,7 +133,7 @@ mapping/position.py             Stufe 2: Typ-Merkmal, Positionen, Status
 calculation/costs.py            Mengen und Kosten je Position, Element und Hauptgruppe
 export/preisvorlage.py          Preisvorlage schreiben und einlesen
 export/excel_writer.py          Kostenschätzung und Auffälligkeiten als Excel
-export/ifc_writer.py            IFC-Gesamtmodell (noch Version 1)
+export/ifc_writer.py            IFC-Gesamtmodell mit Pset_KOSTRA
 visualization/charts.py         Diagramm Kosten je Element
 visualization/tabellen.py       Tabellen der Weboberfläche
 referenz/                       Prototyp aus dem Konzept (wird nicht importiert)
