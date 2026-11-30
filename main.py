@@ -1,250 +1,226 @@
 """KOSTRA – Weboberflaeche Version 2 (Streamlit).
 
 Start im Terminal: streamlit run main.py
-Version 1 (eingefroren): Z_main_v1.py
+Fruehere Staende (eingefroren): Z_main_v1.py, Z_main_v2_alt.py
+
+Streamlit fuehrt dieses Skript bei jedem Klick von oben nach unten neu aus. Teure Ergebnisse
+bleiben deshalb im Session State und werden nur bei neuen Uploads neu berechnet.
 
 Aufbau:
-1. Rechnen: alle Schritte nacheinander; ein Fehler sperrt die folgenden Schritte.
-   Teure Ergebnisse bleiben im Session State und werden nur neu berechnet, wenn sich
-   die hochgeladenen Dateien aendern (Filter und Tab-Wechsel bleiben so schnell).
-2. Seitenleiste: Uploads und die 7 Schritte mit Status ✓ / ⚠ / ✗.
-3. Hauptbereich: 5 Kennzahlen, darunter Tabs Pruefung, Kosten, Bauteile, Diagramm, Export.
+1. Seitenleiste: IFC-Upload, optional eigene Zuordnung
+2. Teil 1 (Schritte 1-4) rechnen
+3. Tab Preisvorlage: Vorlage herunterladen, ausgefuellte hochladen -> Teil 2 (Schritt 5) rechnen
+4. Jetzt sind alle Ergebnisse bekannt: Schritte, Kennzahlen und die uebrigen Tabs fuellen
 
 Hier steht keine Fachlogik, nur Ablauf, Anzeige und Aufrufe der Module.
 """
 
-from io import BytesIO
-
 import streamlit as st
 
-from calculation.costs import berechne_kosten, berechne_total
-from calculation.Z_mapping import ordne_zu
-from export.excel_writer import sammle_meldungen, schreibe_auffaelligkeiten, schreibe_kostenschaetzung
-from export.ifc_writer import oeffne_hochgeladene_ifc, schreibe_gesamtmodell
-from importers.Z_ebkp_reader import lese_ebkp_liste
-from importers.ifc_reader import EINSTELLUNGEN_STANDARD, lese_hochgeladene_ifc
-from validation.Z_list_checks import pruefe_liste
-from validation.model_checks import FEHLER, hat_fehler, pruefe_modell
+from export.excel_writer import sammle_meldungen, schreibe_auffaelligkeiten
+from mapping.position import STATUS_GESCHAETZT, STATUS_KEIN_ELEMENT, STATUS_OHNE_PREIS
+from pipeline import teil_1, teil_2
+from validation.model_checks import FEHLER
 from visualization.charts import chf, diagramm_kosten_je_gruppe
 from visualization.tabellen import (
-    FEHLT, KOSTEN_SPALTEN, OFFEN, OK, anzahl_text, bauteile_tabelle, kosten_tabelle,
-    meldungen_tabelle, status,
+    FEHLT, OFFEN, OK, POSITIONEN_SPALTEN, anzahl_text, bauteile_tabelle_v2, mengenauszug_tabelle,
+    meldungen_tabelle_v2, positionen_tabelle, status,
 )
 
 EXCEL_TYP = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-SCHRITTE = ["IFC einlesen", "Modell prüfen", "Entscheid", "eBKP-T-Liste prüfen",
-            "Zuordnen", "Berechnen", "Exportieren"]
+# Name in der Seitenleiste -> Namen der Schritte in pipeline.py (Schluessel der Meldungen)
+SCHRITTE = {
+    "IFC einlesen": ["Zuordnung lesen", "IFC einlesen"],
+    "Modell prüfen": ["Modellprüfung"],
+    "Elemente zuordnen": ["Elemente"],
+    "Preisvorlage": ["Preisvorlage"],
+    "Vorlage prüfen, berechnen": ["Vorlage prüfen"],
+    "Exportieren": [],
+}
 
 st.set_page_config(layout="wide", page_title="KOSTRA")
 zustand = st.session_state
 
 
-def signatur(dateien):
-    """Erkennungsmerkmal hochgeladener Dateien (Name und Groesse), um Aenderungen zu bemerken."""
-    if dateien is None:
-        return None
-    if not isinstance(dateien, list):
-        dateien = [dateien]
-    return tuple((d.name, d.size) for d in dateien)
+def kennung(dateien):
+    """Eindeutige Nummern der Uploads. Name und Groesse genuegen nicht: Ein geaenderter Preis
+    in Excel kann beides gleich lassen, und es wuerde das alte Ergebnis angezeigt."""
+    return tuple(datei.file_id for datei in dateien if datei is not None)
 
 
-# ================================================================== Seitenleiste: Uploads
+# ================================================================== 1 Seitenleiste: Uploads
 with st.sidebar:
     st.title("KOSTRA")
     st.caption("vom Modell zur Kostenschätzung")
     ifc_dateien = st.file_uploader("IFC-Modelle", type="ifc", accept_multiple_files=True)
-    liste_datei = st.file_uploader("eBKP-T-Liste", type="xlsx")
+    with st.expander("Eigene Zuordnung (optional)"):
+        zuordnung_datei = st.file_uploader("zuordnung.xlsx", type="xlsx",
+                                           help="Ohne Upload gilt die mitgelieferte Zuordnung.")
     st.divider()
     schritte_platz = st.container()     # wird unten gefuellt, wenn alle Ergebnisse bekannt sind
 
-# ================================================================== 1 Rechnen
-schritt = {name: (OFFEN, "") for name in SCHRITTE}   # Name -> (Symbol, kurzer Text)
-lesefehler = []
-meldungen_je_schritt = {}
-bauteile = positionen = zuordnung = kosten = bauteilkosten = None
+if not ifc_dateien:
+    with schritte_platz:
+        for nummer, name in enumerate(SCHRITTE, start=1):
+            st.markdown(f"{OFFEN} &nbsp; **{nummer} {name}**")
+    st.info("Links die IFC-Modelle hochladen.")
+    st.stop()
 
-# --- 1 IFC einlesen (nur neu, wenn Dateien oder Einstellungen aendern)
-if ifc_dateien:
-    einstellungen = zustand.get("einstellungen", EINSTELLUNGEN_STANDARD)
-    ifc_schluessel = (signatur(ifc_dateien), str(einstellungen))
-    if zustand.get("ifc_schluessel") != ifc_schluessel:
-        zustand["ifc_schluessel"] = ifc_schluessel
-        try:
-            with st.spinner("IFC-Dateien werden gelesen …"):
-                zustand["bauteile"] = lese_hochgeladene_ifc(ifc_dateien, einstellungen)
-            zustand["modell_meldungen"] = pruefe_modell(zustand["bauteile"])
-            zustand["ifc_fehler"] = None
-        except ValueError as fehler:
-            zustand["bauteile"] = zustand["modell_meldungen"] = None
-            zustand["ifc_fehler"] = str(fehler)
+# ================================================================== 2 Teil 1: Schritte 1-4
+schluessel_1 = (kennung(ifc_dateien), kennung([zuordnung_datei]))
+if zustand.get("schluessel_1") != schluessel_1:
+    with st.spinner("IFC-Dateien werden gelesen und geprüft …"):
+        zustand["ergebnis_1"] = teil_1(ifc_dateien, zuordnung_datei=zuordnung_datei)
+    zustand["schluessel_1"] = schluessel_1
+ergebnis = zustand["ergebnis_1"]
 
-    bauteile = zustand["bauteile"]
-    if zustand["ifc_fehler"]:
-        lesefehler.append(zustand["ifc_fehler"])
-        schritt["IFC einlesen"] = (FEHLT, "Datei nicht lesbar")
+# Platz reservieren: Inhalt kommt erst nach Teil 2, steht aber auf der Seite weiter oben
+meldung_platz = st.container()
+kennzahlen_platz = st.container()
+tab_pruefung, tab_mengen, tab_vorlage, tab_kosten, tab_bauteile, tab_diagramm, tab_export = st.tabs(
+    ["Prüfung", "Mengenauszug", "Preisvorlage", "Kosten je Position", "Bauteile", "Diagramm", "Export"])
+
+# ================================================================== 3 Preisvorlage, Teil 2: Schritt 5
+with tab_vorlage:
+    if ergebnis["gestoppt_bei"]:
+        st.info("Erst verfügbar, wenn die Modelle ohne Fehler geprüft und zugeordnet sind.")
     else:
-        schritt["IFC einlesen"] = (OK, f"{len(bauteile)} Bauteile")
+        links, rechts = st.columns(2)
+        with links.container(border=True):
+            st.markdown("**1. Preisvorlage herunterladen**")
+            st.caption(f"{len(ergebnis['positionen'])} Positionen mit Mengen. In Excel die gelben Felder ausfüllen: "
+                       "Einheitspreis, bei Bedarf Mengenart und Bezeichnung.")
+            st.download_button("Preisvorlage herunterladen", ergebnis["vorlage_excel"],
+                               file_name="KOSTRA_Preisvorlage.xlsx", mime=EXCEL_TYP, type="primary", width="stretch")
+        with rechts.container(border=True):
+            st.markdown("**2. Ausgefüllte Vorlage hochladen**")
+            vorlage_datei = st.file_uploader("Ausgefüllte Preisvorlage", type="xlsx")
 
-# --- 2 Modell pruefen, 3 Entscheid
-if bauteile is not None:
-    meldungen_je_schritt["Modellprüfung"] = zustand["modell_meldungen"]
-    schritt["Modell prüfen"] = (status(zustand["modell_meldungen"]), anzahl_text(zustand["modell_meldungen"]))
-    modell_gesperrt = hat_fehler(zustand["modell_meldungen"])
-    schritt["Entscheid"] = (FEHLT, "gesperrt – Modell korrigieren") if modell_gesperrt else (OK, "freigegeben")
-else:
-    modell_gesperrt = True
+        if vorlage_datei is not None:
+            schluessel_2 = (schluessel_1, kennung([vorlage_datei]))
+            if zustand.get("schluessel_2") != schluessel_2:
+                with st.spinner("Vorlage wird geprüft und berechnet …"):
+                    zustand["ergebnis_2"] = teil_2(ergebnis, vorlage_datei)
+                zustand["schluessel_2"] = schluessel_2
+            ergebnis = zustand["ergebnis_2"]
+            if not ergebnis["gestoppt_bei"]:
+                st.success(f"Vorlage gelesen, Total CHF {chf(ergebnis['total'])} exkl. MwSt.")
 
-# --- 4 Liste lesen und pruefen, 5 Zuordnen, 6 Berechnen (nur neu, wenn IFC oder Liste aendern)
-if liste_datei is not None and not modell_gesperrt:
-    rechen_schluessel = (zustand["ifc_schluessel"], signatur(liste_datei))
-    if zustand.get("rechen_schluessel") != rechen_schluessel:
-        zustand["rechen_schluessel"] = rechen_schluessel
-        ergebnis = {"liste_fehler": None}
-        try:
-            positionen, zuordnung, liste_einstellungen = lese_ebkp_liste(BytesIO(liste_datei.getvalue()))
-            ergebnis.update(positionen=positionen, zuordnung=zuordnung,
-                            liste_meldungen=pruefe_liste(positionen, zuordnung, liste_einstellungen))
-            if not hat_fehler(ergebnis["liste_meldungen"]):
-                # Liste gibt andere Einstellungen vor -> IFC damit nochmals lesen (Neustart)
-                if liste_einstellungen != zustand.get("einstellungen", EINSTELLUNGEN_STANDARD):
-                    zustand["einstellungen"] = liste_einstellungen
-                    del zustand["rechen_schluessel"]
-                    st.rerun()
-                zugeordnet, ergebnis["zuordnungs_meldungen"] = ordne_zu(bauteile, zuordnung, positionen)
-                ergebnis["zugeordnet"] = zugeordnet
-                if not hat_fehler(ergebnis["zuordnungs_meldungen"]):
-                    (ergebnis["kosten"], ergebnis["bauteilkosten"],
-                     ergebnis["mengen_meldungen"]) = berechne_kosten(zugeordnet, positionen)
-        except ValueError as fehler:
-            ergebnis["liste_fehler"] = str(fehler)
-        zustand["ergebnis"] = ergebnis
+# ================================================================== 4 Anzeige
+meldungen = ergebnis["meldungen"]
+gestoppt = ergebnis["gestoppt_bei"]
+bauteile = ergebnis.get("bauteile")
+kosten = ergebnis.get("kosten")
+alle_meldungen = sammle_meldungen(meldungen)
+anzahl_status = bauteile["status"].value_counts() if kosten is not None else {}
+ohne_preis = int(anzahl_status.get(STATUS_OHNE_PREIS, 0) + anzahl_status.get(STATUS_KEIN_ELEMENT, 0))
+geschaetzt = int(anzahl_status.get(STATUS_GESCHAETZT, 0))
+# mit Preis, aber ohne Menge in der gewaehlten Mengenart (z.B. Nagelwand in m²): Kosten 0
+ohne_menge = int((bauteile["einheitspreis"].notna() & (bauteile["menge"] == 0)).sum()) if kosten is not None else 0
 
-    ergebnis = zustand["ergebnis"]
-    if ergebnis["liste_fehler"]:
-        lesefehler.append(ergebnis["liste_fehler"])
-        schritt["eBKP-T-Liste prüfen"] = (FEHLT, "Datei nicht lesbar")
-    else:
-        positionen, zuordnung = ergebnis["positionen"], ergebnis["zuordnung"]
-        for name, schluessel, titel in [("eBKP-T-Liste prüfen", "liste_meldungen", "Listenprüfung"),
-                                        ("Zuordnen", "zuordnungs_meldungen", "Zuordnung"),
-                                        ("Berechnen", "mengen_meldungen", "Berechnung")]:
-            if schluessel in ergebnis:
-                meldungen_je_schritt[titel] = ergebnis[schluessel]
-                schritt[name] = (status(ergebnis[schluessel]), anzahl_text(ergebnis[schluessel]))
-        bauteile = ergebnis.get("bauteilkosten", ergebnis.get("zugeordnet", bauteile))
-        kosten, bauteilkosten = ergebnis.get("kosten"), ergebnis.get("bauteilkosten")
-        if kosten is not None:
-            schritt["Exportieren"] = (OK, "bereit")
-
-# ================================================================== 2 Seitenleiste: Schritte
+# --- Seitenleiste: Schritte mit Status
+erledigt = {"IFC einlesen": (bauteile is not None, f"{len(bauteile) if bauteile is not None else 0} Bauteile"),
+            "Preisvorlage": ("vorlage_excel" in ergebnis, f"{len(ergebnis.get('positionen', []))} Positionen")}
 with schritte_platz:
-    for nummer, name in enumerate(SCHRITTE, start=1):
-        symbol, text = schritt[name]
+    for nummer, (name, namen) in enumerate(SCHRITTE.items(), start=1):
+        tabellen = [meldungen[n] for n in namen if n in meldungen]
+        symbol, text = OFFEN, "noch nicht ausgeführt"
+        if tabellen:
+            symbol, text = status(tabellen[-1]), anzahl_text(tabellen[-1])
+        elif erledigt.get(name, (False, ""))[0]:
+            symbol, text = OK, erledigt[name][1]
+        if gestoppt in namen:
+            symbol = FEHLT
+        if name == "Exportieren":
+            text = "folgt"
         st.markdown(f"{symbol} &nbsp; **{nummer} {name}**  \n"
                     f"<span style='opacity:0.6;font-size:0.85em'>{text}</span>", unsafe_allow_html=True)
 
-# ================================================================== 3 Hauptbereich
-for text in lesefehler:
-    st.error(text)
-if not ifc_dateien:
-    st.info("Links die IFC-Modelle und die eBKP-T-Liste hochladen.")
-    st.stop()
+# --- Wichtiges zuoberst: wo gestoppt, unvollstaendiges Total, Beispiel-Zuordnung
+with meldung_platz:
+    if gestoppt:
+        fehlertexte = meldungen[gestoppt].loc[meldungen[gestoppt]["schwere"] == FEHLER, "meldung"]
+        mehr = f" (und {len(fehlertexte) - 1} weitere, siehe Tab Prüfung)" if len(fehlertexte) > 1 else ""
+        st.error(f"Angehalten bei «{gestoppt}»: {fehlertexte.iloc[0]}{mehr}")
+    if ergebnis.get("zuordnung") and ergebnis["zuordnung"]["hinweis"]:
+        st.warning(ergebnis["zuordnung"]["hinweis"])
+    if ohne_menge:
+        st.warning(f"Das Total ist unvollständig: {ohne_menge} Bauteil(e) ohne Menge in der gewählten Mengenart, "
+                   "gerechnet mit 0 CHF (siehe Tab Prüfung und Kosten je Position).")
+    if ohne_preis:
+        st.warning(f"Das Total ist unvollständig: {ohne_preis} Bauteile ohne Preis (siehe Tab Bauteile).")
 
 # --- Kennzahlen
-alle_meldungen = sammle_meldungen(meldungen_je_schritt)
 anzahl_fehler = int((alle_meldungen["schwere"] == FEHLER).sum())
-anzahl_hinweise = len(alle_meldungen) - anzahl_fehler
+with kennzahlen_platz:
+    k1, k2, k3, k4, k5 = st.columns(5)
+    k1.metric("Bauteile", len(bauteile) if bauteile is not None else "–", border=True)
+    k2.metric("Positionen", len(ergebnis["positionen"]) if "positionen" in ergebnis else "–", border=True)
+    if bauteile is not None and "ebkp_element" in bauteile.columns:
+        k3.metric("Mit Element", f"{bauteile['ebkp_element'].notna().mean():.0%}", border=True)
+    else:
+        k3.metric("Mit Element", "–", border=True)
+    k4.metric("Meldungen", f"{anzahl_fehler} / {len(alle_meldungen) - anzahl_fehler}",
+              help="Fehler / Hinweise", border=True)
+    zusatz = [f"{ohne_preis} ohne Preis"] if ohne_preis else []
+    zusatz += [f"{geschaetzt} geschätzt"] if geschaetzt else []
+    k5.metric("Total CHF", chf(ergebnis["total"]) if kosten is not None else "–", help="exkl. MwSt.",
+              delta=" · ".join(zusatz) or None, delta_color="off", delta_arrow="off", border=True)
 
-k1, k2, k3, k4, k5 = st.columns(5)
-k1.metric("Bauteile", len(bauteile) if bauteile is not None else "–", border=True)
-if positionen is not None:
-    k2.metric("Positionen", len(positionen), delta=f"{len(zuordnung)} Regeln",
-              delta_color="off", delta_arrow="off", border=True)
-else:
-    k2.metric("Positionen", "–", border=True)
-if bauteile is not None and "pos_id" in bauteile.columns:
-    k3.metric("Zuordnung", f"{bauteile['pos_id'].notna().mean():.0%}", border=True)
-else:
-    k3.metric("Zuordnung", "–", border=True)
-k4.metric("Meldungen", f"{anzahl_fehler} / {anzahl_hinweise}", help="Fehler / Hinweise", border=True)
-k5.metric("Total CHF", chf(berechne_total(kosten)) if kosten is not None else "–",
-          help="exkl. MwSt.", border=True)
+NOCH_NICHT = "Erst verfügbar, wenn die ausgefüllte Preisvorlage hochgeladen und ohne Fehler geprüft ist."
 
-NOCH_NICHT = "Erst verfügbar, wenn IFC-Modelle und eBKP-T-Liste ohne Fehler geprüft und zugeordnet sind."
-tab_pruefung, tab_kosten, tab_bauteile, tab_diagramm, tab_export = st.tabs(
-    ["Prüfung", "Kosten je Position", "Bauteile", "Diagramm", "Export"])
-
-# --- Tab Pruefung: je Pruefung eine kompakte Kachel, darunter alle Meldungen
 with tab_pruefung:
-    kacheln = st.columns(4)
-    for spalte, titel in zip(kacheln, ["Modellprüfung", "Listenprüfung", "Zuordnung", "Berechnung"]):
-        tabelle = meldungen_je_schritt.get(titel)
+    kacheln = st.columns(3)
+    for spalte, titel in zip(kacheln, ["Modellprüfung", "Elemente", "Vorlage prüfen"]):
         with spalte.container(border=True):
-            st.markdown(f"**{status(tabelle)} {titel}**  \n"
-                        f"<span style='opacity:0.6'>{anzahl_text(tabelle)}</span>", unsafe_allow_html=True)
-
+            st.markdown(f"**{status(meldungen.get(titel))} {titel}**  \n"
+                        f"<span style='opacity:0.6'>{anzahl_text(meldungen.get(titel))}</span>",
+                        unsafe_allow_html=True)
     if len(alle_meldungen):
-        st.dataframe(meldungen_tabelle(alle_meldungen), hide_index=True, width="stretch",
+        st.dataframe(meldungen_tabelle_v2(alle_meldungen), hide_index=True, width="stretch",
                      column_config={"Meldung": st.column_config.TextColumn(width="large")})
-        st.download_button("Betroffene Bauteile als Excel",
-                           schreibe_auffaelligkeiten(meldungen_je_schritt, zustand.get("bauteile")),
+        st.download_button("Auffälligkeiten als Excel", schreibe_auffaelligkeiten(meldungen, bauteile),
                            file_name="KOSTRA_Auffaelligkeiten.xlsx", mime=EXCEL_TYP)
     else:
         st.caption("Keine Hinweise oder Fehler.")
 
-# --- Tab Kosten je Position: Filter Gruppe, Suche, sortiert nach Kosten
+with tab_mengen:
+    if "mengenauszug" in ergebnis:
+        st.dataframe(mengenauszug_tabelle(ergebnis["mengenauszug"]), hide_index=True, width="stretch", height=600)
+    else:
+        st.info("Erst verfügbar, wenn die Elemente ohne Fehler zugeordnet sind.")
+
 with tab_kosten:
     if kosten is None:
         st.info(NOCH_NICHT)
     else:
         filter1, filter2 = st.columns([1, 2])
-        gruppe = filter1.selectbox("Gruppe", ["Alle"] + sorted(kosten["gruppe"].dropna().unique()))
-        suche = filter2.text_input("Suche", placeholder="Pos-ID oder Bezeichnung")
-        st.dataframe(kosten_tabelle(kosten, None if gruppe == "Alle" else gruppe, suche),
-                     column_config=KOSTEN_SPALTEN, hide_index=True, width="stretch", height=600)
+        element = filter1.selectbox("Element", ["Alle"] + sorted(kosten["positionen"]["ebkp_element"].unique()))
+        suche = filter2.text_input("Suche", placeholder="Position, Bezeichnung oder Typ-Merkmal")
+        st.dataframe(positionen_tabelle(kosten["positionen"], None if element == "Alle" else element, suche),
+                     column_config=POSITIONEN_SPALTEN, hide_index=True, width="stretch", height=600)
 
-# --- Tab Bauteile
 with tab_bauteile:
     if bauteile is None:
         st.info("Erst verfügbar, wenn die IFC-Modelle gelesen sind.")
     else:
-        st.dataframe(bauteile_tabelle(bauteile), hide_index=True, width="stretch", height=600)
+        auswahl = "Alle"
+        if kosten is not None:
+            auswahl = st.selectbox("Status", ["Alle"] + list(anzahl_status.index))
+        st.dataframe(bauteile_tabelle_v2(bauteile, None if auswahl == "Alle" else auswahl),
+                     hide_index=True, width="stretch", height=600)
 
-# --- Tab Diagramm
 with tab_diagramm:
     if kosten is None:
         st.info(NOCH_NICHT)
+    elif not ergebnis["total"] > 0:
+        st.info("Noch keine Kosten: In der Preisvorlage fehlen die Einheitspreise.")
     else:
-        st.plotly_chart(diagramm_kosten_je_gruppe(kosten), theme=None, width="stretch")
+        # Uebergangsloesung bis das Diagramm je Element umgebaut ist: Summe je Hauptgruppe
+        figur = diagramm_kosten_je_gruppe(
+            kosten["elemente"].assign(gruppe="Hauptgruppe " + kosten["elemente"]["hauptgruppe"]))
+        figur.update_layout(margin_l=130)      # fester Rand: im verdeckten Tab misst Plotly die Namen falsch
+        st.plotly_chart(figur, theme=None, width="stretch")
 
-# --- Tab Export: zwei Kacheln
 with tab_export:
-    if kosten is None:
-        st.info(NOCH_NICHT)
-    else:
-        excel_kachel, ifc_kachel = st.columns(2)
-
-        with excel_kachel.container(border=True):
-            st.markdown("**Kostenschätzung (Excel)**")
-            st.caption("Zusammenfassung, Kosten je Position, Bauteilliste, Auffälligkeiten")
-            if zustand.get("excel_schluessel") != zustand["rechen_schluessel"]:
-                zustand["excel"] = schreibe_kostenschaetzung(
-                    kosten, bauteilkosten, meldungen_je_schritt, [d.name for d in ifc_dateien], liste_datei.name)
-                zustand["excel_schluessel"] = zustand["rechen_schluessel"]
-            st.download_button("Excel herunterladen", zustand["excel"], file_name="KOSTRA_Kostenschaetzung.xlsx",
-                               mime=EXCEL_TYP, type="primary", width="stretch")
-
-        # Gesamtmodell erst auf Knopfdruck (einige Sekunden, grosse Datei)
-        with ifc_kachel.container(border=True):
-            st.markdown("**Gesamtmodell (IFC)**")
-            st.caption("Alle Fachmodelle in einer Datei, jedes Bauteil mit Pset_KOSTRA")
-            gespeichert = zustand.get("gesamtmodell")
-            if gespeichert is None or gespeichert[0] != zustand["rechen_schluessel"]:
-                if st.button("Gesamtmodell erstellen", width="stretch"):
-                    with st.spinner("Gesamtmodell wird erstellt …"):
-                        inhalt = schreibe_gesamtmodell(oeffne_hochgeladene_ifc(ifc_dateien), bauteilkosten, positionen)
-                    zustand["gesamtmodell"] = (zustand["rechen_schluessel"], inhalt)
-                    st.rerun()
-            else:
-                st.download_button(f"IFC herunterladen ({len(gespeichert[1]) / 1e6:.0f} MB)", gespeichert[1],
-                                   file_name="KOSTRA_Gesamtmodell.ifc", mime="application/x-step", width="stretch")
+    st.info("Der Export (Kostenschätzung als Excel, Gesamtmodell als IFC) wird noch auf Version 2 umgestellt.")

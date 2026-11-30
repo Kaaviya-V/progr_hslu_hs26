@@ -44,8 +44,8 @@ Am Ende stehen die Downloads bereit. Beenden mit **Ctrl+C** im Terminal.
 ### Ohne Weboberfläche (Terminal)
 
 ```powershell
-python pipeline.py                                    # IFC-Dateien und Liste aus dem Ordner daten/
-python pipeline.py <ifc-ordner> <liste.xlsx> <ziel.xlsx>
+python Z_pipeline_v1.py                               # IFC-Dateien und Liste aus dem Ordner daten/
+python Z_pipeline_v1.py <ifc-ordner> <liste.xlsx> <ziel.xlsx>
 python -m export.ifc_writer ALLE                      # IFC-Gesamtmodell nach daten/ausgabe/
 ```
 
@@ -92,8 +92,10 @@ Jedes Bauteil muss genau eine Position treffen, sonst gibt es einen Konflikt.
 ## Projektstruktur
 
 ```
-main.py                       Weboberfläche (Streamlit), nur Anzeige und Aufrufe
-pipeline.py                   Ganzer Ablauf im Terminal
+main.py                       Weboberfläche Version 2 (Streamlit), nur Anzeige und Aufrufe
+Z_main_v2_alt.py              Vorherige Oberfläche mit Version-1-Regeln (eingefroren)
+pipeline.py                   Ablauf Version 2 im Terminal (teil_1, teil_2)
+Z_pipeline_v1.py              Ganzer Ablauf Version 1 im Terminal
 importers/ifc_reader.py       Bauteile, GUIDs, Hierarchie, Property-Sets, Mengen lesen
 importers/sources.py          Ersatzquellen aus der IFC-Hierarchie (ohne GoBau)
 importers/geometry.py         Mengen aus der Geometrie (3. Mengenquelle)
