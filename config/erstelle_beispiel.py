@@ -22,7 +22,8 @@ KOPF_ZEILE_EXCEL = KOPFZEILE + 1        # Excel zaehlt ab 1
 
 # Diese Spalten werden unveraendert uebernommen, «Element» und «Bezeichnung» ersetzt, alle anderen geleert
 UEBERNEHMEN = {
-    "Elemente": ["Stichwort 1", "Stichwort 2 (optional)", "IFC-Klasse (optional)"],
+    "Elemente": ["Stichwort 1", "Stichwort 2 (optional)", "IFC-Klasse (optional)",
+                 "IFC-Typ (PredefinedType)", "IFC-Typobjekt"],
     "Typ-Schlüssel": ["IFC-Klasse", "Felder", "Modus", "Suchmuster (Regex)"],
     "Mengenart": ["IFC-Klasse", "Mengenart"],
     "Einstellungen": ["Feld", "Property-Set", "Property-Name", "Einheit"],

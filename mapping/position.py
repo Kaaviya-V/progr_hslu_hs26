@@ -120,7 +120,9 @@ def positionen_vorschlagen(bauteile, mengenart):
                .groupby(["ebkp_element", "ebkp_bezeichnung", "klasse", "typ_merkmal"], dropna=False)
                .agg(bauteile=("guid", "count"),
                     fachmodelle=("fachmodell", lambda werte: ", ".join(sorted(set(werte)))),
-                    nur_klasse=("element_ueber", lambda werte: (werte == "Klasse").any()),
+                    # Bauteile ohne Stichwort-Treffer, z.B. «Klasse» oder «IFC-Typ «PAVEMENT»»
+                    nur_ueber=("element_ueber", lambda werte: ", ".join(
+                        sorted({wert for wert in werte if not wert.startswith("Stichwort")}))),
                     anzahl=("anzahl", "sum"), laenge=("laenge", "sum"),
                     flaeche=("flaeche", "sum"), volumen=("volumen", "sum"))
                .reset_index()
@@ -130,8 +132,8 @@ def positionen_vorschlagen(bauteile, mengenart):
     for element, teil in gruppen.groupby("ebkp_element", sort=False):
         for nummer, (_, gruppe) in enumerate(teil.iterrows(), start=101):
             art, hinweis = schlage_mengenart_vor(element, gruppe["klasse"], gruppe, mengenart)
-            if gruppe["nur_klasse"]:
-                hinweis = "; ".join(t for t in [hinweis, "Element nur über Klasse – prüfen"] if t)
+            if gruppe["nur_ueber"]:
+                hinweis = "; ".join(t for t in [hinweis, f"Element nur über {gruppe['nur_ueber']} – prüfen"] if t)
             zeilen.append({
                 "position": f"{element}.{nummer}",
                 "ebkp_element": element,
