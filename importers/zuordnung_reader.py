@@ -31,12 +31,6 @@ SPALTEN_ELEMENTE = {
     "Hinweis": "hinweis",
 }
 
-# Freiwillige Spalten im Blatt «Elemente»: Fehlen sie (aeltere Dateien), bleiben sie leer
-OPTIONALE_SPALTEN_ELEMENTE = {
-    "IFC-Typ (PredefinedType)": "ifc_typ",
-    "IFC-Typobjekt": "ifc_typobjekt",
-}
-
 SPALTEN_TYP_SCHLUESSEL = {
     "Element": "ebkp_element",
     "IFC-Klasse": "ifc_klasse",
@@ -117,10 +111,9 @@ def _schluessel(text):
     return text.lower() if isinstance(text, str) else None
 
 
-def _lese_blatt(excel, blatt, spalten, optionale_spalten=None):
+def _lese_blatt(excel, blatt, spalten):
     """Liest ein Blatt, prueft und benennt die Spalten um, entfernt leere Zeilen.
 
-    optionale_spalten duerfen fehlen und werden dann leer angelegt.
     excel_zeile merkt sich die Zeilennummer in Excel, damit Meldungen sagen koennen, wo etwas steht.
     """
     tabelle = excel.parse(blatt, header=KOPFZEILE)
@@ -129,11 +122,6 @@ def _lese_blatt(excel, blatt, spalten, optionale_spalten=None):
     if fehlend:
         raise ValueError(f"Im Blatt «{blatt}» fehlen die Spalten: {', '.join(fehlend)} "
                          "(Spaltenköpfe müssen in Zeile 4 stehen).")
-    if optionale_spalten:
-        for kopf in optionale_spalten:
-            if kopf not in tabelle.columns:
-                tabelle[kopf] = None
-        spalten = {**spalten, **optionale_spalten}      # beide Dictionaries zusammenfuegen
     tabelle = tabelle[list(spalten)].rename(columns=spalten)
     tabelle = tabelle.astype(object).map(_bereinige).map(_als_text)
     tabelle["excel_zeile"] = tabelle.index + ERSTE_DATENZEILE
@@ -143,7 +131,7 @@ def _lese_blatt(excel, blatt, spalten, optionale_spalten=None):
 
 def lese_elemente(excel):
     """Blatt «Elemente»: eine Zeile pro Regel. Zwischentitel (ohne Element) fallen weg."""
-    elemente = _lese_blatt(excel, "Elemente", SPALTEN_ELEMENTE, OPTIONALE_SPALTEN_ELEMENTE)
+    elemente = _lese_blatt(excel, "Elemente", SPALTEN_ELEMENTE)
     return elemente.dropna(subset=["ebkp_element"]).reset_index(drop=True)
 
 
@@ -199,22 +187,16 @@ def pruefe_zuordnung(elemente, typ_schluessel, mengenart, einstellungen):
             fehler.append(f"Blatt «{blatt}», Zeile {zeile}: {text}")
 
     melde("Elemente", elemente[elemente["ebkp_bezeichnung"].isna()], "Bezeichnung fehlt.")
-    # Eine Regel braucht mindestens eine dieser Angaben; nur ein IFC-Typ oder Typobjekt genuegt auch
-    ifc_spalten = ["ifc_klasse", "ifc_typ", "ifc_typobjekt"]
-    melde("Elemente", elemente[elemente[["stichwort_1"] + ifc_spalten].isna().all(axis=1)],
-          "weder Stichwort 1 noch IFC-Klasse, IFC-Typ oder IFC-Typobjekt ausgefüllt.")
+    melde("Elemente", elemente[elemente["stichwort_1"].isna() & elemente["ifc_klasse"].isna()],
+          "weder Stichwort 1 noch IFC-Klasse ausgefüllt.")
     # Ein Element mit zwei Bezeichnungen ergaebe zwei Zeilen fuer dasselbe Element
     erste = elemente.groupby("ebkp_element")["ebkp_bezeichnung"].transform("first")
     melde("Elemente", elemente[elemente["ebkp_bezeichnung"].notna() & (elemente["ebkp_bezeichnung"] != erste)],
           "andere Bezeichnung als weiter oben beim gleichen Element.")
-    # Rueckfall-Regeln (ohne Stichwort): gleiche IFC-Angaben duerfen nicht zu zwei Elementen fuehren.
-    # Leer wird "", weil groupby leere Werte sonst weglaesst; Typ und Typobjekt ohne Gross-/Kleinschreibung.
-    rueckfall = elemente[elemente["stichwort_1"].isna() & elemente[ifc_spalten].notna().any(axis=1)]
-    gruppen = [rueckfall["ifc_klasse"].fillna("")]
-    gruppen += [rueckfall[spalte].map(lambda wert: _schluessel(wert) or "") for spalte in ifc_spalten[1:]]
-    erstes = rueckfall.groupby(gruppen)["ebkp_element"].transform("first")
+    rueckfall = elemente[elemente["stichwort_1"].isna() & elemente["ifc_klasse"].notna()]
+    erstes = rueckfall.groupby("ifc_klasse")["ebkp_element"].transform("first")
     melde("Elemente", rueckfall[rueckfall["ebkp_element"] != erstes],
-          "gleiche IFC-Angaben führen weiter oben schon zu einem anderen Element.")
+          "IFC-Klasse führt weiter oben schon zu einem anderen Element.")
 
     melde("Typ-Schlüssel", typ_schluessel[typ_schluessel["felder"].map(lambda felder: not felder)], "Felder fehlen.")
     melde("Typ-Schlüssel", typ_schluessel[typ_schluessel["felder"].map(lambda felder: bool(set(felder) - TYP_FELDER))],
@@ -292,8 +274,6 @@ if __name__ == "__main__":
     elemente = zuordnung["elemente"]
     print("\nElement-Regeln:", len(elemente), "(Soll: 120)")
     print("  davon nur über Klasse:", elemente["stichwort_1"].isna().sum())
-    print("  mit IFC-Typ:", elemente["ifc_typ"].notna().sum(),
-          "| mit IFC-Typobjekt:", elemente["ifc_typobjekt"].notna().sum())
     print(elemente.head(3).to_string())
 
     print("\nTyp-Schlüssel:", len(zuordnung["typ_schluessel"]), "(Soll: 2)")

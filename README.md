@@ -12,7 +12,7 @@ eine Kostenschätzung als Excel. **Jede Zahl lässt sich über die GUID auf das 
 
 1. **IFC einlesen:** Bauteile mit GUID, Klasse, Hierarchie, Bezeichnungen und Mengen
 2. **Modell prüfen:** Pflichtangaben, Mengen, doppelte GUIDs, mögliche Duplikate
-3. **Elemente zuordnen:** über Stichwörter, sonst über IFC-Typ oder IFC-Klasse. Ergebnis ist ein Mengenauszug je Element.
+3. **Elemente zuordnen:** über Stichwörter, sonst über die IFC-Klasse. Ergebnis ist ein Mengenauszug je Element.
 4. **Preisvorlage herunterladen:** eine Zeile je Element, IFC-Klasse und Typ, mit Mengen
 5. **Ausgefüllte Vorlage hochladen:** prüfen, Bauteile den Positionen zuordnen, Kosten = Menge × Einheitspreis
 6. **Exportieren:** Kostenschätzung als Excel, auf Wunsch IFC-Gesamtmodell
@@ -77,23 +77,10 @@ In allen Blättern stehen die Spaltenköpfe in Zeile 4.
 
 | Blatt | Inhalt |
 |---|---|
-| Elemente | Stichwörter und IFC-Angaben (Klasse, Typ, Typobjekt), die zu einem Element führen |
+| Elemente | Stichwörter und IFC-Klassen, die zu einem Element führen |
 | Typ-Schlüssel | Aus welchem Feld der Typ eines Bauteils gelesen wird |
 | Mengenart | Vorschlag je Element oder IFC-Klasse: Stück, Länge, Fläche oder Volumen |
 | Einstellungen | Property-Set und Property-Name für jedes Feld und jede Menge |
-
-Das Blatt «Elemente» darf zwei **freiwillige** Spalten enthalten. Fehlen sie oder ist eine Zelle leer,
-spielt die Angabe keine Rolle.
-
-| Spalte | Angabe im IFC | Vergleich |
-|---|---|---|
-| `IFC-Typ (PredefinedType)` | `PredefinedType`, z.B. `PAVEMENT`; bei `USERDEFINED` der eigene Text | gleich |
-| `IFC-Typobjekt` | Name des Typobjekts, z.B. «Randstein RN 15» | enthält («RN 15» genügt) |
-
-Gross- und Kleinschreibung ist bei beiden egal. In einer Regel mit Stichwort schränken sie den Treffer
-zusätzlich ein. Eine Regel ohne Stichwort gilt nur, wenn kein Stichwort trifft: zuerst die Regeln mit IFC-Typ
-oder Typobjekt, zuletzt die Regeln nur mit IFC-Klasse. Welche Typen ein Modell im Ordner `daten/` enthält,
-zeigt `python -m importers.ifc_reader`.
 
 > **Wichtig – Lizenz:** eBKP-T-Codes und -Bezeichnungen gehören der CRB und sind lizenzpflichtig.
 > Die echte `config/zuordnung.xlsx` ist deshalb nicht im Repository. Enthalten ist
@@ -120,7 +107,7 @@ python -m config.erstelle_beispiel
 | Typ | eigene Position mit Preis |
 | geschätzt | über die Rückfallposition des Elements (Position mit leerem Typ-Merkmal) |
 | ohne Preis | Position ohne Einheitspreis oder keine passende Position |
-| kein Element | weder Stichwort noch IFC-Angaben passen |
+| kein Element | weder Stichwort noch IFC-Klasse passt |
 
 Fehlen Preise oder Mengen, wird das Total als unvollständig gekennzeichnet.
 
@@ -180,4 +167,4 @@ erfundenen Daten und laufen immer.
 - Die Geometrie-Berechnung ist langsam: Für 852 Bauteile ohne GoBau-Mengen dauert sie etwa 14 Minuten.
 - Sind Stichwort-Regeln mit verschiedenen Elementen gleichwertig, meldet KOSTRA einen Konflikt und hält
   an. Die Regeln müssen dann in der Zuordnung korrigiert werden.
-- Die Zuordnung ohne Stichwort (über IFC-Typ, Typobjekt oder IFC-Klasse) ist nur grob und wird als Hinweis gemeldet.
+- Die Zuordnung über die IFC-Klasse ist nur grob und wird als Hinweis gemeldet.

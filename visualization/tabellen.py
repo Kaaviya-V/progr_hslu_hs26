@@ -128,8 +128,6 @@ def bauteile_tabelle_v2(bauteile, status_filter=None):
         "Fachmodell": bauteile["fachmodell"],
         "GUID": bauteile["guid"],
         "IFC-Klasse": bauteile["klasse"],
-        "IFC-Typ": bauteile.get("ifc_typ", leer),
-        "IFC-Typobjekt": bauteile.get("ifc_typobjekt", leer),
         "Name": bauteile["name"],
         "Element": bauteile.get("ebkp_element", leer),
         "Element über": bauteile.get("element_ueber", leer),

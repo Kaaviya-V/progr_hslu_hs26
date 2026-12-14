@@ -31,9 +31,6 @@ IGNORIERTE_KLASSEN = ["IfcElementAssembly", "IfcAnnotation"]
 
 HIERARCHIE_SPALTEN = ["ifc_bereich", "ifc_bauteilgruppe", "ifc_baugruppe"]
 
-# Typ-Angaben direkt aus dem IFC (funktionieren auch ohne GoBau)
-TYP_SPALTEN = ["ifc_typ", "ifc_typobjekt"]
-
 # Begrenzungsbox, wie Civil 3D sie exportiert (fuer die Duplikat-Pruefung)
 BEGRENZUNGSBOX = ("Properties", "Bounds")
 
@@ -45,33 +42,6 @@ def _bereinige(wert):
         if wert == "":
             return None
     return wert
-
-
-def _vordefinierter_typ(objekt, benutzer_attribut):
-    """Liest den PredefinedType, z.B. "PAVEMENT"; ohne brauchbare Angabe None.
-
-    Bei USERDEFINED steht der eigene Text in einem anderen Attribut (benutzer_attribut):
-    beim Bauteil in «ObjectType», beim Typobjekt in «ElementType».
-    """
-    # getattr mit None: nicht jede IFC-Klasse hat einen PredefinedType
-    typ = _bereinige(getattr(objekt, "PredefinedType", None))
-    if typ == "USERDEFINED":
-        return _bereinige(getattr(objekt, benutzer_attribut, None))
-    if typ == "NOTDEFINED":
-        return None
-    return typ
-
-
-def _lese_ifc_typ(bauteil):
-    """IFC-Typ und Name des Typobjekts. Hat das Bauteil keinen eigenen Typ, gilt der des Typobjekts."""
-    typobjekt = ifcopenshell.util.element.get_type(bauteil)
-    ifc_typ = _vordefinierter_typ(bauteil, "ObjectType")
-    if ifc_typ is None and typobjekt is not None:
-        ifc_typ = _vordefinierter_typ(typobjekt, "ElementType")
-    return {
-        "ifc_typ": ifc_typ,
-        "ifc_typobjekt": _bereinige(typobjekt.Name) if typobjekt is not None else None,
-    }
 
 
 def _lese_hierarchie(bauteil):
@@ -141,7 +111,6 @@ def _lese_bauteile(modell, dateiname, einstellungen):
             "klasse": bauteil.is_a(),
             "name": _bereinige(bauteil.Name),
         }
-        zeile.update(_lese_ifc_typ(bauteil))
 
         # Neutrale Felder aus dem eingestellten Property Set
         for feld, (pset_name, property_name) in einstellungen["felder"].items():
@@ -160,7 +129,7 @@ def _lese_bauteile(modell, dateiname, einstellungen):
         zeile["begrenzungsbox"] = psets.get(BEGRENZUNGSBOX[0], {}).get(BEGRENZUNGSBOX[1])
         zeilen.append(zeile)
 
-    spalten = ["datei", "fachmodell", "guid", "klasse", "name"] + TYP_SPALTEN
+    spalten = ["datei", "fachmodell", "guid", "klasse", "name"]
     spalten += list(einstellungen["felder"]) + list(einstellungen["mengen"])
     spalten += ["mengenquelle"] + HIERARCHIE_SPALTEN + ["begrenzungsbox"]
     # Fehlende Felder (z.B. ohne GoBau) aus der IFC-Hierarchie ergaenzen,
@@ -191,9 +160,5 @@ if __name__ == "__main__":
     print("Total:", len(bauteile), "(Soll: 852)")
 
     print("\nBauteile ohne Mengenquelle:", bauteile["mengenquelle"].isna().sum())
-    # dropna=False: auch Bauteile ohne Typ mitzaehlen
-    print("\nIFC-Typen und Typobjekte je Klasse:")
-    print(bauteile.groupby(["klasse"] + TYP_SPALTEN, dropna=False).size().to_string())
-
     print("\nBeispielzeile:")
     print(bauteile.iloc[0].to_string())

@@ -57,8 +57,6 @@ SPALTEN_BAUTEILE = {
     "fachmodell": "Fachmodell",
     "datei": "Datei",
     "klasse": "IFC-Klasse",
-    "ifc_typ": "IFC-Typ",
-    "ifc_typobjekt": "IFC-Typobjekt",
     "name": "Name",
     "bereich": "Bereich",
     "bauteilgruppe": "Bauteilgruppe",
@@ -266,11 +264,8 @@ def schreibe_auffaelligkeiten(meldungen_je_schritt, bauteile=None, ziel=None):
     meldungen = sammle_meldungen(meldungen_je_schritt)
     tabelle = _waehle_spalten(meldungen, SPALTEN_MELDUNGEN)
     if bauteile is not None and meldungen["guid"].notna().any():
-        angaben = ["guid", "klasse", "ifc_typ", "ifc_typobjekt", "name", "bereich", "bauteilgruppe",
-                   "typ_schicht", "element", "datei"]
-        # reindex statt bauteile[angaben]: eine fehlende Spalte wird leer, statt einen Fehler auszuloesen
-        details = meldungen[["guid"]].merge(bauteile.reindex(columns=angaben).drop_duplicates("guid"),
-                                            on="guid", how="left")
+        angaben = ["guid", "klasse", "name", "bereich", "bauteilgruppe", "typ_schicht", "element", "datei"]
+        details = meldungen[["guid"]].merge(bauteile[angaben].drop_duplicates("guid"), on="guid", how="left")
         details = _waehle_spalten(details.drop(columns="guid"), SPALTEN_BAUTEILE)
         tabelle = pd.concat([tabelle, details], axis=1)
 
